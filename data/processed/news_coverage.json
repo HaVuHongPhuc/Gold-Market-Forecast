@@ -1,0 +1,17 @@
+{
+  "start": "2025-11-29T00:00:00Z",
+  "end_exclusive": "2026-11-29T00:00:00Z",
+  "groups": [
+    "economy",
+    "politics"
+  ],
+  "scope": "Publication catalogs only; historic polling and classification health were not observed.",
+  "catalogs": [
+    "Federal Reserve FOMC policy statements",
+    "BLS CPI release archive",
+    "BLS Employment Situation release archive",
+    "Council of the EU Russia sanctions timeline (linked press releases)"
+  ],
+  "timing": "Simulated receipt at publication +1 minute and classification at +2 minutes.",
+  "review_status": "research-only"
+}

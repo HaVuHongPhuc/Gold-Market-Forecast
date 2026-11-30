@@ -1,0 +1,5 @@
+event_id,category,event_type,source,source_url,published_at,received_at,processed_at,relevant,title,summary
+ECO-001,economy,inflation,Nguồn kinh tế mô phỏng,https://example.invalid/economy/eco-001,2026-11-28T09:43:00Z,2026-11-28T09:44:00Z,2026-11-28T09:44:20Z,true,Công bố CPI mô phỏng,Mẫu kiểm tra sự kiện kinh tế có sẵn trước giờ dự báo.
+POL-001,politics,diplomacy,Nguồn chính trị mô phỏng,https://example.invalid/politics/pol-001,2026-11-28T09:50:00Z,2026-11-28T09:51:00Z,2026-11-28T09:51:20Z,true,Thông cáo đối ngoại mô phỏng,Mẫu kiểm tra sự kiện chính trị có sẵn trước giờ dự báo.
+POL-002,politics,sanctions,Nguồn chính trị mô phỏng,https://example.invalid/politics/pol-002,2026-11-28T09:58:00Z,2026-11-28T10:05:30Z,2026-11-28T10:05:45Z,true,Tin trừng phạt đến muộn,"Đã đăng trước 10:01 UTC, đến hệ thống sau bản dự báo đầu."
+ECO-002,economy,monetary_policy,Nguồn kinh tế mô phỏng,https://example.invalid/economy/eco-002,2026-11-28T10:18:00Z,2026-11-28T10:18:45Z,2026-11-28T10:19:00Z,true,Thông báo lãi suất mô phỏng,Mẫu kiểm tra sự kiện xuất hiện giữa giờ phát lại.

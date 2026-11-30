@@ -1,0 +1,362 @@
+{
+  "version": "market-news-v1-bf07d2b844f5",
+  "feature_version": "market-news-v1",
+  "candidate_only": true,
+  "price_delay_seconds": 60,
+  "eligible_n": 104830,
+  "coverage": {
+    "start": "2025-11-29T00:00:00Z",
+    "end_exclusive": "2026-11-29T00:00:00Z",
+    "groups": [
+      "economy",
+      "politics"
+    ],
+    "scope": "Publication catalogs only; historic polling and classification health were not observed.",
+    "catalogs": [
+      "Federal Reserve FOMC policy statements",
+      "BLS CPI release archive",
+      "BLS Employment Situation release archive",
+      "Council of the EU Russia sanctions timeline (linked press releases)"
+    ],
+    "timing": "Simulated receipt at publication +1 minute and classification at +2 minutes.",
+    "review_status": "research-only"
+  },
+  "folds": [
+    {
+      "train_start": "2025-11-30T00:00:00.000000Z",
+      "train_end": "2026-07-06T09:10:00.000000Z",
+      "train_target_end": "2026-07-06T09:25:00.000000Z",
+      "train_n": 62895,
+      "train_up_rate": 0.4968280467445743,
+      "eval_start": "2026-07-06T09:30:00.000000Z",
+      "eval_end": "2026-08-11T19:00:00.000000Z",
+      "eval_n": 10483,
+      "metrics": {
+        "up-rate": {
+          "n": 10483,
+          "n_up": 4997,
+          "brier": 0.24986209933554174,
+          "balanced_accuracy": 0.5
+        },
+        "logistic-5m": {
+          "n": 10483,
+          "n_up": 4997,
+          "brier": 0.24932925664942032,
+          "balanced_accuracy": 0.5139161148894951
+        },
+        "lightgbm-5m": {
+          "n": 10483,
+          "n_up": 4997,
+          "brier": 0.24780531930386043,
+          "balanced_accuracy": 0.5123811618360006
+        },
+        "lightgbm-price": {
+          "n": 10483,
+          "n_up": 4997,
+          "brier": 0.24879826673242764,
+          "balanced_accuracy": 0.5175639470448583
+        },
+        "lightgbm-combined": {
+          "n": 10483,
+          "n_up": 4997,
+          "brier": 0.24886702083395365,
+          "balanced_accuracy": 0.5125849115010385
+        }
+      }
+    },
+    {
+      "train_start": "2025-11-30T00:00:00.000000Z",
+      "train_end": "2026-08-11T18:45:00.000000Z",
+      "train_target_end": "2026-08-11T19:00:00.000000Z",
+      "train_n": 73378,
+      "train_up_rate": 0.4939491400692306,
+      "eval_start": "2026-08-11T19:05:00.000000Z",
+      "eval_end": "2026-09-17T04:35:00.000000Z",
+      "eval_n": 10483,
+      "metrics": {
+        "up-rate": {
+          "n": 10483,
+          "n_up": 5069,
+          "brier": 0.2498374765254653,
+          "balanced_accuracy": 0.5
+        },
+        "logistic-5m": {
+          "n": 10483,
+          "n_up": 5069,
+          "brier": 0.249334280960569,
+          "balanced_accuracy": 0.5108433794646074
+        },
+        "lightgbm-5m": {
+          "n": 10483,
+          "n_up": 5069,
+          "brier": 0.24777322096002344,
+          "balanced_accuracy": 0.5144599284218385
+        },
+        "lightgbm-price": {
+          "n": 10483,
+          "n_up": 5069,
+          "brier": 0.24809697363397937,
+          "balanced_accuracy": 0.5154734264490264
+        },
+        "lightgbm-combined": {
+          "n": 10483,
+          "n_up": 5069,
+          "brier": 0.2481121938912318,
+          "balanced_accuracy": 0.5160299685543781
+        }
+      }
+    },
+    {
+      "train_start": "2025-11-30T00:00:00.000000Z",
+      "train_end": "2026-09-17T04:20:00.000000Z",
+      "train_target_end": "2026-09-17T04:35:00.000000Z",
+      "train_n": 83861,
+      "train_up_rate": 0.4926127759029823,
+      "eval_start": "2026-09-17T04:40:00.000000Z",
+      "eval_end": "2026-10-23T14:10:00.000000Z",
+      "eval_n": 10483,
+      "metrics": {
+        "up-rate": {
+          "n": 10483,
+          "n_up": 4917,
+          "brier": 0.24959722981886898,
+          "balanced_accuracy": 0.5
+        },
+        "logistic-5m": {
+          "n": 10483,
+          "n_up": 4917,
+          "brier": 0.2492039611060631,
+          "balanced_accuracy": 0.5026967422051911
+        },
+        "lightgbm-5m": {
+          "n": 10483,
+          "n_up": 4917,
+          "brier": 0.2482335851471238,
+          "balanced_accuracy": 0.5147741038793378
+        },
+        "lightgbm-price": {
+          "n": 10483,
+          "n_up": 4917,
+          "brier": 0.24824151155330743,
+          "balanced_accuracy": 0.5167929929316777
+        },
+        "lightgbm-combined": {
+          "n": 10483,
+          "n_up": 4917,
+          "brier": 0.248216191759978,
+          "balanced_accuracy": 0.5194710454412819
+        }
+      }
+    },
+    {
+      "train_start": "2025-11-30T00:00:00.000000Z",
+      "train_end": "2026-10-23T13:55:00.000000Z",
+      "train_target_end": "2026-10-23T14:10:00.000000Z",
+      "train_n": 94344,
+      "train_up_rate": 0.49002586279996607,
+      "eval_start": "2026-10-23T14:15:00.000000Z",
+      "eval_end": "2026-11-28T23:45:00.000000Z",
+      "eval_n": 10483,
+      "metrics": {
+        "up-rate": {
+          "n": 10483,
+          "n_up": 5009,
+          "brier": 0.24965705531043203,
+          "balanced_accuracy": 0.5
+        },
+        "logistic-5m": {
+          "n": 10483,
+          "n_up": 5009,
+          "brier": 0.24978058288359753,
+          "balanced_accuracy": 0.5042198977901159
+        },
+        "lightgbm-5m": {
+          "n": 10483,
+          "n_up": 5009,
+          "brier": 0.25025085827567584,
+          "balanced_accuracy": 0.4984360631681388
+        },
+        "lightgbm-price": {
+          "n": 10483,
+          "n_up": 5009,
+          "brier": 0.24994475934800173,
+          "balanced_accuracy": 0.5022643385129274
+        },
+        "lightgbm-combined": {
+          "n": 10483,
+          "n_up": 5009,
+          "brier": 0.2502851733412532,
+          "balanced_accuracy": 0.5009860037828875
+        }
+      }
+    }
+  ],
+  "metrics": {
+    "up-rate": {
+      "all": {
+        "n": 41932,
+        "n_up": 19992,
+        "brier": 0.24973846524757704,
+        "balanced_accuracy": 0.5
+      },
+      "economy": {
+        "n": 3444,
+        "n_up": 1684,
+        "brier": 0.24984739618356752,
+        "balanced_accuracy": 0.5
+      },
+      "politics": {
+        "n": 3523,
+        "n_up": 1749,
+        "brier": 0.24997535271089463,
+        "balanced_accuracy": 0.5
+      },
+      "with_event": {
+        "n": 6633,
+        "n_up": 3260,
+        "brier": 0.24990142863675763,
+        "balanced_accuracy": 0.5
+      },
+      "without_event": {
+        "n": 35299,
+        "n_up": 16732,
+        "brier": 0.2497078429591146,
+        "balanced_accuracy": 0.5
+      }
+    },
+    "logistic-5m": {
+      "all": {
+        "n": 41932,
+        "n_up": 19992,
+        "brier": 0.24941202039991253,
+        "balanced_accuracy": 0.5081263225436027
+      },
+      "economy": {
+        "n": 3444,
+        "n_up": 1684,
+        "brier": 0.24954139677769363,
+        "balanced_accuracy": 0.5060124703087886
+      },
+      "politics": {
+        "n": 3523,
+        "n_up": 1749,
+        "brier": 0.24970911445688473,
+        "balanced_accuracy": 0.5111337578632467
+      },
+      "with_event": {
+        "n": 6633,
+        "n_up": 3260,
+        "brier": 0.24959913939452924,
+        "balanced_accuracy": 0.5096926785970873
+      },
+      "without_event": {
+        "n": 35299,
+        "n_up": 16732,
+        "brier": 0.24937685905564516,
+        "balanced_accuracy": 0.5075236676686912
+      }
+    },
+    "lightgbm-5m": {
+      "all": {
+        "n": 41932,
+        "n_up": 19992,
+        "brier": 0.24851574592167086,
+        "balanced_accuracy": 0.510107397562489
+      },
+      "economy": {
+        "n": 3444,
+        "n_up": 1684,
+        "brier": 0.24708989337085696,
+        "balanced_accuracy": 0.5172640898294105
+      },
+      "politics": {
+        "n": 3523,
+        "n_up": 1749,
+        "brier": 0.2502513866345553,
+        "balanced_accuracy": 0.5038989907584491
+      },
+      "with_event": {
+        "n": 6633,
+        "n_up": 3260,
+        "brier": 0.24853830448805767,
+        "balanced_accuracy": 0.5111118790685323
+      },
+      "without_event": {
+        "n": 35299,
+        "n_up": 16732,
+        "brier": 0.24851150696388608,
+        "balanced_accuracy": 0.5098264504226
+      }
+    },
+    "lightgbm-price": {
+      "all": {
+        "n": 41932,
+        "n_up": 19992,
+        "brier": 0.24877037781692907,
+        "balanced_accuracy": 0.5128715798078575
+      },
+      "economy": {
+        "n": 3444,
+        "n_up": 1684,
+        "brier": 0.24714537390041158,
+        "balanced_accuracy": 0.5350423774562729
+      },
+      "politics": {
+        "n": 3523,
+        "n_up": 1749,
+        "brier": 0.2503502167109765,
+        "balanced_accuracy": 0.5157366457753602
+      },
+      "with_event": {
+        "n": 6633,
+        "n_up": 3260,
+        "brier": 0.24884141407730598,
+        "balanced_accuracy": 0.5221892455242735
+      },
+      "without_event": {
+        "n": 35299,
+        "n_up": 16732,
+        "brier": 0.24875702946385728,
+        "balanced_accuracy": 0.5110389763643725
+      }
+    },
+    "lightgbm-combined": {
+      "all": {
+        "n": 41932,
+        "n_up": 19992,
+        "brier": 0.2488701449566042,
+        "balanced_accuracy": 0.512122104995143
+      },
+      "economy": {
+        "n": 3444,
+        "n_up": 1684,
+        "brier": 0.2492010715881188,
+        "balanced_accuracy": 0.5065010256963939
+      },
+      "politics": {
+        "n": 3523,
+        "n_up": 1749,
+        "brier": 0.25107722812031746,
+        "balanced_accuracy": 0.5049014962971271
+      },
+      "with_event": {
+        "n": 6633,
+        "n_up": 3260,
+        "brier": 0.25020188503211604,
+        "balanced_accuracy": 0.5062003113865249
+      },
+      "without_event": {
+        "n": 35299,
+        "n_up": 16732,
+        "brier": 0.2486198990028698,
+        "balanced_accuracy": 0.5130739641500455
+      }
+    }
+  },
+  "artifacts": {
+    "logistic-5m": "logistic-5m-market-news-v1-bf07d2b844f5.pkl",
+    "lightgbm-5m": "lightgbm-5m-market-news-v1-bf07d2b844f5.pkl",
+    "lightgbm-price": "lightgbm-price-market-news-v1-bf07d2b844f5.pkl",
+    "lightgbm-combined": "lightgbm-combined-market-news-v1-bf07d2b844f5.pkl"
+  }
+}
