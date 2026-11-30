@@ -74,3 +74,5 @@ Hướng dẫn làm việc và bàn giao cho các phiên tiếp theo trong thư 
 - **2026-11-29** · Thêm ô gửi một dự báo mô phỏng tới Discord test trong notebooks/phase3_replay.ipynb. Ô mặc định tắt, nhận webhook qua ô nhập được che và hiển thị ID tin nhắn. Cập nhật README.md và tests/README.md. Kiểm tra tĩnh JSON, cú pháp Python và đầu ra phát lại đã lưu. Chưa gửi Discord.
 
 - **2026-11-29** · Xác nhận đầu ra do người dùng chạy trong notebooks/phase3_replay.ipynb có ID tin mẫu từ Discord. Đưa `SEND_DISCORD_TEST` về `False`, giữ đầu ra đã lưu và cập nhật trạng thái T026 trong tests/README.md và tasks.md. Còn chờ thử luồng live và SC-002.
+
+- **2026-11-30** · Thêm .gitignore cho môi trường Python, cache, tệp cấu hình và cơ sở dữ liệu cục bộ, cùng tệp có tên bắt đầu bằng câu SQL do SQLite CLI tạo. Đối chiếu Git xác nhận quy tắc áp dụng cho 24 tệp .pyc và một tệp SQLite đã được commit. Người dùng sẽ gỡ các mục này khỏi Git bằng `git rm --cached` để giữ bản cục bộ. Chưa stage, commit hay push.
