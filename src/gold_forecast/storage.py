@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -388,19 +388,67 @@ class Storage:
         ).fetchall()
 
     def save_digest(
-        self, hour_at: datetime, cutoff_at: datetime, body: str, source_ids: Iterable[str],
-        delivery: Delivery | None = None,
+        self, hour_at: datetime, cutoff_at: datetime, body: str,
+        source_ids: Iterable[Sequence[str]], delivery: Delivery | None = None,
     ) -> bool:
+        """Save one hourly digest and its outbox row in the same transaction.
+
+        Every article is identified by (source_id, item_id, version) and must be relevant,
+        received and classified before the cutoff.
+        """
         key = utc_text(hour_at)
+        cutoff = utc_text(cutoff_at)
+        articles = [list(article) for article in source_ids]
+        if cutoff < key:
+            raise ValueError("a digest cutoff cannot precede its hour")
+        if not articles or any(len(article) != 3 for article in articles):
+            raise ValueError("a digest needs (source_id, item_id, version) for each article")
         with self._transaction():
+            for source_id, item_id, version in articles:
+                if self._db.execute(
+                    """SELECT 1 FROM news_items
+                       WHERE source_id = ? AND item_id = ? AND version = ? AND relevant = 1
+                         AND published_at < ? AND received_at < ? AND processed_at < ?""",
+                    (source_id, item_id, version, cutoff, cutoff, cutoff),
+                ).fetchone() is None:
+                    raise ValueError("digest articles must be relevant and processed before the cutoff")
             written = self._db.execute(
                 """INSERT INTO digests (hour_at, cutoff_at, body, source_ids)
                    VALUES (?, ?, ?, ?) ON CONFLICT (hour_at) DO NOTHING""",
-                (key, utc_text(cutoff_at), body, _json(list(source_ids))),
+                (key, cutoff, body, _json(articles)),
             ).rowcount
             if written and delivery is not None:
                 self._enqueue("digest", key, delivery)
         return bool(written)
+
+    def has_digest(self, hour_at: datetime) -> bool:
+        return self._db.execute(
+            "SELECT 1 FROM digests WHERE hour_at = ?", (utc_text(hour_at),)
+        ).fetchone() is not None
+
+    def latest_digest(self, before: datetime | None = None) -> sqlite3.Row | None:
+        """The newest digest at or before `before`. Quiet hours keep this one in the channel."""
+        stamp = utc_text(before) if before is not None else None
+        return self._db.execute(
+            """SELECT * FROM digests WHERE (? IS NULL OR hour_at <= ?)
+               ORDER BY hour_at DESC LIMIT 1""", (stamp, stamp),
+        ).fetchone()
+
+    def digested_news(self, before: datetime, *, since: datetime | None = None) -> list[sqlite3.Row]:
+        """Article versions shown in digests for hours before `before`, oldest first."""
+        keys = set()
+        for row in self._db.execute(
+            "SELECT source_ids FROM digests WHERE hour_at < ?", (utc_text(before),)
+        ):
+            keys.update(tuple(article) for article in json.loads(row["source_ids"]))
+        earliest = utc_text(since) if since is not None else None
+        rows = (self._db.execute(
+            """SELECT * FROM news_items WHERE source_id = ? AND item_id = ? AND version = ?
+                 AND (? IS NULL OR published_at >= ?)""",
+            (*article, earliest, earliest),
+        ).fetchone() for article in keys)
+        return sorted((row for row in rows if row is not None),
+                      key=lambda row: (row["received_at"], row["source_id"], row["item_id"]))
 
     def save_review(
         self, day: str, cutoff_at: datetime, body: str, metrics: dict,

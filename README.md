@@ -1,6 +1,8 @@
 # Đồ án dự báo giá PAXG/USDT
 
-Hệ thống dự báo xác suất giá đóng cửa PAXG/USDT trên Binance Spot tăng sau 15 phút. Giai đoạn 3 ghép dữ liệu giao dịch khung 5 phút với tin kinh tế và chính trị, phát lại được một giờ dự báo, đối chiếu trong SQLite và có bộ gửi Discord. Bản tin mỗi giờ và báo cáo sai số hằng ngày thuộc các giai đoạn sau.
+Hệ thống dự báo xác suất giá đóng cửa PAXG/USDT trên Binance Spot tăng sau 15 phút. Giai đoạn 3 ghép dữ liệu giao dịch khung 5 phút với tin kinh tế và chính trị, phát lại được một giờ dự báo, đối chiếu trong SQLite và có bộ gửi Discord. Giai đoạn 4 thêm bản tin tin tức mỗi giờ cho kênh chung. Báo cáo sai số hằng ngày thuộc giai đoạn sau.
+
+Thành viên mới clone repo nên đọc [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md) trước để biết cách cài đặt, nơi đặt Groq API key, Discord webhook và các lệnh thường dùng.
 
 ## Thiết lập môi trường Python
 
@@ -35,15 +37,14 @@ Lệnh dùng mặc định CSV giá một năm ở `data/processed/paxgusdt_5m_1
 
 ### Chạy luồng live trên kênh test
 
-Chuẩn bị webhook của **kênh test được nhóm cho phép**, một API key và tên mô hình phân loại OpenAI mà key được phép dùng. Từ thư mục gốc, mở PowerShell riêng cho buổi thử.
+Chuẩn bị webhook của **kênh test được nhóm cho phép** và một Groq API key. Model mặc định là `openai/gpt-oss-20b`. Từ thư mục gốc, mở PowerShell riêng cho buổi thử.
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path .\src).Path
 $env:GOLD_ENABLE_RSS = "1"
 $env:GOLD_ENABLE_LLM = "1"
 $env:GOLD_ENABLE_DISCORD = "1"
-$env:LLM_MODEL = Read-Host "Tên mô hình phân loại tin"
-$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "OpenAI API key" -AsSecureString)).Password
+$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Groq API key" -AsSecureString)).Password
 $env:GOLD_DISCORD_TEST_WEBHOOK_URL = [System.Net.NetworkCredential]::new("", (Read-Host "Webhook kênh test" -AsSecureString)).Password
 $candidate = "models/lightgbm-combined-market-news-v1-bf07d2b844f5.pkl"
 & .\.venv\Scripts\python.exe -m gold_forecast.main live --channel test --model $candidate
@@ -52,6 +53,23 @@ $candidate = "models/lightgbm-combined-market-news-v1-bf07d2b844f5.pkl"
 Nhấn **Ctrl+C** để dừng. Lịch giá thử ở phút thứ 1 và 3 sau mốc 5 phút, lịch tin chạy độc lập. Nếu log báo `waiting_news`, chờ hai nhóm nguồn hoạt động hoặc kiểm tra các dòng `news`. Nếu mục gửi là `uncertain`, nhóm đối soát kênh test và SQLite trước khi xử lý tiếp. Sau buổi thử, đóng PowerShell để xóa các biến môi trường của phiên. Kịch bản kiểm tra và cách ghi SC-002 nằm trong [tests/README.md](tests/README.md).
 
 Kênh chung dùng `--channel common` và `GOLD_DISCORD_WEBHOOK_URL`. Kênh nội bộ dùng `GOLD_DISCORD_REVIEW_WEBHOOK_URL` và dành cho báo cáo ở giai đoạn sau. Kênh chung chỉ dùng mô hình kết hợp đã được nhóm duyệt dựa trên dữ liệu có độ phủ live kiểm chứng được và quyền sử dụng phù hợp. Báo cáo hiện tại có trạng thái `research-only`.
+
+## Tự chạy giai đoạn 4 · Bản tin mỗi giờ
+
+Chạy riêng các ca SC-003 bằng `.\.venv\Scripts\python.exe -m pytest -q tests/test_news_digest.py`.
+
+Để xem bản tin từ tin thật, thu thập và phân loại tin bằng `collect-news --classify` (bước 4 của giai đoạn 2), rồi chạy lệnh dưới đây trên cùng SQLite. `--hour` là giờ chốt theo UTC, bỏ trống thì dùng giờ hiện tại. Thêm `--summarize` để agent viết lại từng ý, nếu không bản tin dùng tóm tắt đã phân loại.
+
+```powershell
+Push-Location .\src
+try {
+    & ..\.venv\Scripts\python.exe -m gold_forecast.main digest --db $newsDb --hour 2026-12-03T02:00:00Z
+} finally {
+    Pop-Location
+}
+```
+
+Khi chạy `live`, vòng tin tự tạo bản tin của giờ hiện tại sau lần đọc tin đầu tiên trong giờ và gửi vào cùng kênh với dự báo. Bản tin chỉ dùng bài đã nhận và phân loại trước đầu giờ. Giờ không có tin phù hợp thì không gửi gì.
 
 ## Tự chạy giai đoạn 2
 
@@ -118,14 +136,14 @@ try {
 }
 ```
 
-Để thử phân loại thật, đặt `GOLD_ENABLE_LLM=1`, nhập khóa bằng lệnh dưới đây, rồi thêm `--classify --limit 3` vào lệnh `collect-news`. Mặc định dùng `gpt-6.1-terra`. Có thể chọn model khác qua `LLM_MODEL`.
+Để thử phân loại thật, đặt `GOLD_ENABLE_LLM=1`, nhập Groq API key bằng lệnh dưới đây, rồi thêm `--classify --limit 3` vào lệnh `collect-news`. Mặc định dùng Groq với model `openai/gpt-oss-20b`. Có thể chọn model khác hỗ trợ Structured Outputs qua `LLM_MODEL`, ví dụ `openai/gpt-oss-120b`.
 
 ```powershell
 $env:GOLD_ENABLE_LLM = "1"
-$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "OpenAI API key" -AsSecureString)).Password
+$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Groq API key" -AsSecureString)).Password
 ```
 
-Kiểm thử ở bước 1 có phản hồi giả lập cho phần phân loại. [Fed RSS](https://www.federalreserve.gov/feeds/feeds.htm) · [BLS RSS](https://www.bls.gov/feed/) · [RSS Hội đồng EU](https://www.consilium.europa.eu/en/about-site/rss/) · [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+Kiểm thử ở bước 1 có phản hồi giả lập cho phần phân loại. [Fed RSS](https://www.federalreserve.gov/feeds/feeds.htm) · [BLS RSS](https://www.bls.gov/feed/) · [RSS Hội đồng EU](https://www.consilium.europa.eu/en/about-site/rss/) · [Groq Structured Outputs](https://console.groq.com/docs/structured-outputs)
 
 ### Cấu hình
 
@@ -136,7 +154,8 @@ Kiểm thử ở bước 1 có phản hồi giả lập cho phần phân loại.
 | `GOLD_PRICE_POLL_DELAY_SECONDS`, `GOLD_PRICE_RETRY_DELAY_SECONDS` | `60` và `180` giây. |
 | `GOLD_NEWS_POLL_SECONDS`, `GOLD_REVIEW_TIME`, `GOLD_HTTP_TIMEOUT_SECONDS` | `300` giây, `00:20` giờ địa phương và `15` giây. |
 | `GOLD_NEWS_FRESHNESS_SECONDS` | `900` giây. Tuổi tối đa của lần kiểm tra nguồn tin thành công. |
-| `GOLD_ENABLE_RSS`, `GOLD_ENABLE_LLM`, `GOLD_ENABLE_DISCORD` | Mặc định `0`. Bật LLM yêu cầu `OPENAI_API_KEY`. Lệnh `live` chỉ yêu cầu webhook của kênh Discord được chọn. Phát lại dùng đầu ra cục bộ. |
+| `LLM_PROVIDER`, `LLM_MODEL` | `groq` và `openai/gpt-oss-20b`. Đặt `LLM_PROVIDER=openai` để dùng lại OpenAI với `OPENAI_API_KEY`, model mặc định `gpt-6.1-terra`. |
+| `GOLD_ENABLE_RSS`, `GOLD_ENABLE_LLM`, `GOLD_ENABLE_DISCORD` | Mặc định `0`. Bật LLM yêu cầu `GROQ_API_KEY`, hoặc `OPENAI_API_KEY` khi chọn OpenAI. Gói miễn phí của Groq giới hạn số yêu cầu, nên khi gặp HTTP 429 lượt phân loại dừng lại và vòng sau làm tiếp. Lệnh `live` chỉ yêu cầu webhook của kênh Discord được chọn. Phát lại dùng đầu ra cục bộ. |
 
 Lệnh `replay` đối chiếu dự báo có sẵn trong CSV. Thêm `--simulate` để tạo dự báo mới bằng đồng hồ mô phỏng, ghi tin trong bộ gửi giả lập và đối chiếu giá đích.
 

@@ -27,21 +27,30 @@ def test_replay_uses_local_settings_even_with_live_flags(tmp_path):
     assert settings.symbol == "PAXGUSDT"
     assert settings.timezone.key == "Asia/Ho_Chi_Minh"
     assert not any((settings.rss_enabled, settings.llm_enabled, settings.discord_enabled))
-    assert settings.openai_api_key is None
+    assert settings.llm_api_key is None
 
 
 def test_live_credentials_required_only_for_enabled_integrations():
     assert Settings.from_env("live", {"GOLD_ENABLE_RSS": "1"}).rss_enabled
-    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+    with pytest.raises(ValueError, match="GROQ_API_KEY"):
         Settings.from_env("live", {"GOLD_ENABLE_LLM": "1"})
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        Settings.from_env("live", {"GOLD_ENABLE_LLM": "1", "LLM_PROVIDER": "openai"})
+    with pytest.raises(ValueError, match="LLM_PROVIDER"):
+        Settings.from_env("live", {"LLM_PROVIDER": "unknown"})
     with pytest.raises(ValueError, match="GOLD_DISCORD_WEBHOOK_URL"):
         Settings.from_env("live", {"GOLD_ENABLE_DISCORD": "1"})
     settings = Settings.from_env("live", {
-        "GOLD_ENABLE_LLM": "1", "OPENAI_API_KEY": "fake-key-for-testing",
+        "GOLD_ENABLE_LLM": "1", "GROQ_API_KEY": "fake-key-for-testing",
+    })
+    assert settings.llm_provider == "groq" and settings.llm_model == "openai/gpt-oss-20b"
+    assert settings.llm_api_key == "fake-key-for-testing"
+    assert "fake-key-for-testing" not in repr(settings)
+    settings = Settings.from_env("live", {
+        "GOLD_ENABLE_LLM": "1", "LLM_PROVIDER": "openai", "OPENAI_API_KEY": "fake-key-for-testing",
         "LLM_MODEL": "test-model",
     })
     assert settings.llm_enabled and settings.llm_model == "test-model"
-    assert "fake-key-for-testing" not in repr(settings)
 
 
 def test_csv_normalizes_offsets_sorts_deduplicates_and_reports_gap(tmp_path):

@@ -1,6 +1,7 @@
-"""Format forecasts and deliver rows from the durable outbox."""
+"""Format forecasts and hourly digests, and deliver rows from the durable outbox."""
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from zoneinfo import ZoneInfo
 
@@ -53,6 +54,57 @@ def format_forecast(forecast: Forecast, context: NewsContext, timezone: ZoneInfo
         source = f"<{event['url']}>" if len(event["url"]) < 500 else event["source_id"]
         lines.append(f"{headings[group]} · {time_text(event['published_at'])} · {summary} · {source}")
     return "\n".join(lines)
+
+
+DIGEST_MAX_CHARS = 1900  # Discord nhận tối đa 2.000 ký tự cho mỗi tin.
+_DIGEST_SUMMARY_CHARS = 220
+_DIGEST_HEADINGS = {"economy": "Kinh tế", "politics": "Chính trị"}
+
+
+@dataclass(frozen=True)
+class Digest:
+    body: str
+    articles: tuple[tuple[str, str, str], ...]
+
+
+def format_digest(hour_at: datetime, articles: Mapping[str, Mapping], points: Sequence[Mapping] | None,
+                  timezone: ZoneInfo, *, updated: Collection[tuple[str, str]] = frozenset(),
+                  prefix: str = "") -> Digest | None:
+    """Format the hourly digest from the selected articles.
+
+    `articles` maps the IDs shown to the agent to stored news rows. Agent points with an
+    unknown or repeated ID are ignored. URL and publication time always come from the stored
+    row, and an article without a usable agent point keeps its classified summary.
+    """
+    written = {}
+    for point in points or ():
+        ident, text = point.get("id"), point.get("summary")
+        if (isinstance(ident, str) and ident in articles and ident not in written
+                and isinstance(text, str) and text.strip()):
+            written[ident] = text
+    hour = as_utc(hour_at).astimezone(timezone)
+    lines = [f"**{prefix}Bản tin vàng · {hour:%d/%m/%Y %H:%M}** ({timezone.key})"]
+    included = []
+    for ident, article in articles.items():
+        summary = _shorten(written.get(ident) or article["summary"] or article["title"])
+        mark = "Cập nhật · " if (article["source_id"], article["item_id"]) in updated else ""
+        published = as_utc(article["published_at"]).astimezone(timezone)
+        line = (f"• {_DIGEST_HEADINGS.get(article['category'], 'Tin')} · "
+                f"{published:%d/%m/%Y %H:%M} · {mark}{summary} · <{article['url']}>")
+        if sum(len(text) + 1 for text in lines) + len(line) > DIGEST_MAX_CHARS:
+            break
+        lines.append(line)
+        included.append((article["source_id"], article["item_id"], article["version"]))
+    if not included:
+        return None
+    return Digest("\n".join(lines), tuple(included))
+
+
+def _shorten(text: str) -> str:
+    text = " ".join(text.split())
+    if len(text) <= _DIGEST_SUMMARY_CHARS:
+        return text
+    return text[:_DIGEST_SUMMARY_CHARS - 1].rstrip() + "…"
 
 
 def publish_ready(storage: Storage, sender: Sender, destination: str, *, clock=now_utc
