@@ -56,6 +56,8 @@ Kênh chung dùng `--channel common` và `GOLD_DISCORD_WEBHOOK_URL`. Kênh nội
 
 ## Tự chạy giai đoạn 4 · Bản tin mỗi giờ
 
+Mở [phase4_news_digest.ipynb](notebooks/phase4_news_digest.ipynb), chọn kernel `.venv\Scripts\python.exe`, rồi bấm **Run All** để xem RSS giả lập, bản tin theo giờ, bài đến muộn và kết quả chín ca SC-003. Notebook dùng bộ gửi giả lập và không cần API key. Ở ô Discord cuối notebook, đổi `SEND_DISCORD_TEST = False` thành `True` rồi chạy riêng ô đó để gửi tin mẫu. Webhook được nhập trong ô che. Ô mặc định tắt.
+
 Chạy riêng các ca SC-003 bằng `.\.venv\Scripts\python.exe -m pytest -q tests/test_news_digest.py`.
 
 Để xem bản tin từ tin thật, thu thập và phân loại tin bằng `collect-news --classify` (bước 4 của giai đoạn 2), rồi chạy lệnh dưới đây trên cùng SQLite. `--hour` là giờ chốt theo UTC, bỏ trống thì dùng giờ hiện tại. Thêm `--summarize` để agent viết lại từng ý, nếu không bản tin dùng tóm tắt đã phân loại.

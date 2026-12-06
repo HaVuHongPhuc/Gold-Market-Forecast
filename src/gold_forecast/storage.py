@@ -156,6 +156,10 @@ class Storage:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close this storage connection when it is managed outside a with block."""
         self._db.close()
 
     @contextmanager
