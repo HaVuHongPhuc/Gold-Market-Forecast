@@ -25,6 +25,10 @@ class LLMInvalidResponse(LLMError):
     pass
 
 
+class LLMRateLimited(LLMError):
+    """The provider asked to slow down. Later cycles retry the remaining work."""
+
+
 class StructuredLLM(Protocol):
     model: str
 
@@ -108,6 +112,88 @@ class OpenAIResponsesClient:
         if not isinstance(data, dict):
             raise LLMInvalidResponse("structured response must be a JSON object")
         return data
+
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+
+
+class ChatCompletionsClient:
+    """OpenAI-compatible Chat Completions with JSON Schema output. Defaults to Groq."""
+
+    def __init__(self, client: httpx.Client, api_key: str, model: str,
+                 base_url: str = GROQ_BASE_URL):
+        if not api_key.strip() or not model.strip():
+            raise ValueError("an API key and model are required")
+        self._client = client
+        self._api_key = api_key
+        self._url = base_url.rstrip("/") + "/chat/completions"
+        self.model = model
+
+    def complete(
+        self, *, name: str, schema: Mapping[str, Any], instructions: str, content: str,
+    ) -> dict[str, Any]:
+        try:
+            response = self._client.post(
+                self._url,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json={
+                    "model": self.model,
+                    "messages": [
+                        {"role": "system", "content": instructions},
+                        {"role": "user", "content": content},
+                    ],
+                    "temperature": 0,
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {"name": name, "strict": True, "schema": dict(schema)},
+                    },
+                },
+            )
+        except httpx.TimeoutException:
+            raise LLMTimeout("language model timed out") from None
+        except httpx.HTTPError:
+            raise LLMError("language model request failed") from None
+        if response.status_code == 429:
+            raise LLMRateLimited("language model rate limit reached")
+        if response.status_code == 400:
+            raise LLMInvalidResponse("language model rejected the request or schema (HTTP 400)")
+        if not response.is_success:
+            raise LLMError(f"language model returned HTTP {response.status_code}")
+
+        try:
+            body = response.json()
+        except ValueError:
+            raise LLMInvalidResponse("language model did not return valid JSON") from None
+        choices = body.get("choices") if isinstance(body, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise LLMInvalidResponse("missing language model choices")
+        choice = choices[0]
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise LLMInvalidResponse("missing language model message")
+        if message.get("refusal"):
+            raise LLMRefusal("language model refused the request")
+        if choice.get("finish_reason") == "length":
+            raise LLMIncomplete("language model response was cut off")
+        text = message.get("content")
+        if not isinstance(text, str) or not text.strip():
+            raise LLMIncomplete("language model returned no structured text")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise LLMInvalidResponse("invalid JSON in language model output") from None
+        if not isinstance(data, dict):
+            raise LLMInvalidResponse("structured response must be a JSON object")
+        return data
+
+
+def create_llm(client: httpx.Client, provider: str, api_key: str, model: str) -> StructuredLLM:
+    """Build the configured provider: groq (default) or openai."""
+    if provider == "groq":
+        return ChatCompletionsClient(client, api_key, model)
+    if provider == "openai":
+        return OpenAIResponsesClient(client, api_key, model)
+    raise ValueError(f"unsupported language model provider: {provider}")
 
 
 class StaticLLMClient:

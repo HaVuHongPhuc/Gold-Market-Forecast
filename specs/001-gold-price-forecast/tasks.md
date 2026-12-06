@@ -55,11 +55,13 @@
 
 **Kiểm tra độc lập** Dùng RSS mẫu và phản hồi agent giả lập. Một giờ có tin phù hợp tạo một bản tin. Một giờ trống tạo 0 tin. Bài trùng chỉ xuất hiện một lần và từng ý mở đúng bài gốc. Kịch bản này đáp ứng SC-003.
 
-- [ ] T027 [US2] Chuẩn bị RSS mẫu có bài liên quan, bài trùng, bài đến muộn và phản hồi agent chứa ID lạ. Ghi ca kiểm tra ở `tests/test_news_digest.py`.
-- [ ] T028 [P] [US2] Chọn từ kho sự kiện đã xử lý theo giờ chốt bản tin trong `src/gold_forecast/agents/news_agent.py`. Loại bản sao và phát hiện nội dung cập nhật đáng kể.
-- [ ] T029 [P] [US2] Tạo mẫu tóm tắt hằng giờ và gắn URL, giờ đăng từ bản ghi nguồn trong `src/gold_forecast/delivery/publisher.py`. Chỉ nhận ID bài có trong danh sách đã chọn.
-- [ ] T030 [US2] Lưu bản tin theo giờ và mục chờ gửi trong `src/gold_forecast/storage.py`. Chỉ lấy bài đã có trước mốc chốt và giữ bản tin gần nhất nếu giờ đó không có tin mới phù hợp.
-- [ ] T031 [US2] Nối lịch mỗi giờ trong `src/gold_forecast/main.py` và định dạng bản tin cho kênh chung trong `src/gold_forecast/delivery/publisher.py`. Chạy T027 với bộ gửi giả lập để xác minh SC-003.
+- [x] T027 [US2] Chuẩn bị RSS mẫu có bài liên quan, bài trùng, bài đến muộn và phản hồi agent chứa ID lạ. Ghi ca kiểm tra ở `tests/test_news_digest.py`.
+- [x] T028 [P] [US2] Chọn từ kho sự kiện đã xử lý theo giờ chốt bản tin trong `src/gold_forecast/agents/news_agent.py`. Loại bản sao và phát hiện nội dung cập nhật đáng kể.
+- [x] T029 [P] [US2] Tạo mẫu tóm tắt hằng giờ và gắn URL, giờ đăng từ bản ghi nguồn trong `src/gold_forecast/delivery/publisher.py`. Chỉ nhận ID bài có trong danh sách đã chọn.
+- [x] T030 [US2] Lưu bản tin theo giờ và mục chờ gửi trong `src/gold_forecast/storage.py`. Chỉ lấy bài đã có trước mốc chốt và giữ bản tin gần nhất nếu giờ đó không có tin mới phù hợp.
+- [x] T031 [US2] Nối lịch mỗi giờ trong `src/gold_forecast/main.py` và định dạng bản tin cho kênh chung trong `src/gold_forecast/delivery/publisher.py`. Chạy T027 với bộ gửi giả lập để xác minh SC-003.
+
+**Kết quả giai đoạn 4.** 9 ca trong `tests/test_news_digest.py` đạt với RSS và agent giả lập, toàn bộ 40 ca pytest đạt. Giờ có tin phù hợp sinh 1 bản tin, giờ trống sinh 0 bản tin và giữ bản tin gần nhất. Bài trùng theo link hoặc tiêu đề xuất hiện một lần, bài đến muộn chuyển sang giờ sau, ID lạ từ agent bị bỏ qua. Mỗi ý lấy link và giờ đăng từ bản ghi nguồn. Chưa thử gửi bản tin trực tiếp lên kênh Discord. [Kết quả kiểm thử](../../tests/README.md)
 
 ## Giai đoạn 5 · US3 · Rà soát sai số và cập nhật mô hình · P3
 

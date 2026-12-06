@@ -9,8 +9,8 @@ from threading import Event, Thread
 import httpx
 
 from gold_forecast.agents.forecast_agent import ForecastAgent
-from gold_forecast.agents.llm_client import OpenAIResponsesClient
-from gold_forecast.agents.news_agent import NewsAgent
+from gold_forecast.agents.llm_client import create_llm
+from gold_forecast.agents.news_agent import DigestResult, NewsAgent
 from gold_forecast.data.candles import INTERVAL, fetch_closed_spot
 from gold_forecast.data.features import NEWS_COLUMNS
 from gold_forecast.data.news_sources import poll_news
@@ -20,6 +20,8 @@ from gold_forecast.forecasting.evaluate import reconcile_forecasts
 from gold_forecast.forecasting.predict import load_model
 from gold_forecast.storage import HORIZON, Storage
 from gold_forecast.time_utils import as_utc, now_utc
+
+DIGEST_GRACE = timedelta(minutes=15)
 
 
 def price_cycle(storage, settings, agent, client, bases, *, clock=now_utc):
@@ -45,20 +47,37 @@ def _single_runner(db_path: Path):
         yield
 
 
-def _news_loop(db_path, settings, stopping, once):
+def digest_cycle(agent: NewsAgent, timezone, destination, *, clock=now_utc,
+                 grace=DIGEST_GRACE, prefix="") -> DigestResult | None:
+    """Build the digest of the current hour once, while still close to its cutoff."""
+    now = as_utc(clock())
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    if now - hour > grace:
+        return None
+    return agent.build_digest(hour, timezone, destination, prefix=prefix)
+
+
+def _news_loop(db_path, settings, stopping, once, destination, prefix):
+    grace = max(DIGEST_GRACE, timedelta(seconds=2 * settings.news_poll_seconds))
     with (Storage(db_path) as storage,
           httpx.Client(timeout=settings.http_timeout_seconds, follow_redirects=True) as feeds,
           httpx.Client(timeout=settings.http_timeout_seconds) as llm):
+        model = (create_llm(llm, settings.llm_provider, settings.llm_api_key, settings.llm_model)
+                 if settings.llm_enabled else None)
+        agent = NewsAgent(storage, model)
         while not stopping.is_set():
             try:
                 polls = poll_news(storage, feeds)
                 print("news", " ".join(f"{result.source_id}={result.status}" for result in polls))
-                if settings.llm_enabled:
-                    count = NewsAgent(storage, OpenAIResponsesClient(
-                        llm, settings.openai_api_key, settings.llm_model
-                    )).classify_pending(10)
+                if model is not None:
+                    count = agent.classify_pending(10)
                     print(f"classified={count.classified} pending_errors={len(count.failures)}")
-            except sqlite3.Error as exc:
+                digest = digest_cycle(agent, settings.timezone, destination,
+                                      grace=grace, prefix=prefix)
+                if digest is not None and digest.status != "duplicate":
+                    print(f"digest={digest.status} articles={digest.articles} "
+                          f"agent={digest.agent_used}")
+            except (sqlite3.Error, ValueError) as exc:
                 print(f"news cycle failed: {type(exc).__name__}")
             if once or stopping.wait(settings.news_poll_seconds):
                 return
@@ -88,13 +107,16 @@ def live(settings, db_path: Path, channel: str, artifact: Path | None, *, once=F
         destination = f"live-{channel}"
         sender = DiscordSender(client, webhook) if webhook else MemorySender()
         storage.recover_interrupted_deliveries(destination=destination)
+        prefix = "Test · " if channel == "test" else ""
         agent = ForecastAgent(storage, model, settings.symbol, settings.timezone, destination,
                               news_freshness=timedelta(seconds=settings.news_freshness_seconds),
-                              prefix="Test · " if channel == "test" else "")
+                              prefix=prefix)
         stopping = Event()
         worker = None
         if settings.rss_enabled:
-            worker = Thread(target=_news_loop, args=(db_path, settings, stopping, once), daemon=True)
+            worker = Thread(target=_news_loop,
+                            args=(db_path, settings, stopping, once, destination, prefix),
+                            daemon=True)
             worker.start()
         try:
             current = now_utc()

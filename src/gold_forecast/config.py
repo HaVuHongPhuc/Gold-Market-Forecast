@@ -7,6 +7,13 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
+# Nhà cung cấp mô hình ngôn ngữ: biến chứa khóa và model mặc định.
+LLM_PROVIDERS = {
+    "groq": ("GROQ_API_KEY", "openai/gpt-oss-20b"),
+    "openai": ("OPENAI_API_KEY", "gpt-6.1-terra"),
+}
+
+
 @dataclass(frozen=True)
 class Settings:
     mode: Literal["replay", "live"]
@@ -21,8 +28,9 @@ class Settings:
     rss_enabled: bool
     llm_enabled: bool
     discord_enabled: bool
+    llm_provider: Literal["groq", "openai"]
     llm_model: str
-    openai_api_key: str | None = field(repr=False)
+    llm_api_key: str | None = field(repr=False)
     discord_webhook_url: str | None = field(repr=False)
     discord_review_webhook_url: str | None = field(repr=False)
     discord_test_webhook_url: str | None = field(default=None, repr=False)
@@ -63,6 +71,11 @@ class Settings:
         if not delay < retry < 300:
             raise ValueError("price poll and retry delays must be ordered within five minutes")
 
+        provider = env.get("LLM_PROVIDER", "").strip().lower() or "groq"
+        if provider not in LLM_PROVIDERS:
+            raise ValueError("LLM_PROVIDER must be groq or openai")
+        key_name, default_model = LLM_PROVIDERS[provider]
+
         rss_enabled = mode == "live" and _enabled(env, "GOLD_ENABLE_RSS")
         llm_enabled = mode == "live" and _enabled(env, "GOLD_ENABLE_LLM")
         discord_enabled = mode == "live" and _enabled(env, "GOLD_ENABLE_DISCORD")
@@ -79,8 +92,9 @@ class Settings:
             rss_enabled=rss_enabled,
             llm_enabled=llm_enabled,
             discord_enabled=discord_enabled,
-            llm_model=env.get("LLM_MODEL", "").strip() or "gpt-6.1-terra",
-            openai_api_key=_secret(env, "OPENAI_API_KEY", llm_enabled),
+            llm_provider=provider,
+            llm_model=env.get("LLM_MODEL", "").strip() or default_model,
+            llm_api_key=_secret(env, key_name, llm_enabled),
             discord_webhook_url=_secret(env, "GOLD_DISCORD_WEBHOOK_URL",
                                         discord_enabled and delivery_channel in (None, "common")),
             discord_review_webhook_url=(
@@ -93,6 +107,11 @@ class Settings:
                                              discord_enabled and delivery_channel == "test"),
             news_freshness_seconds=_seconds(env, "GOLD_NEWS_FRESHNESS_SECONDS", 900),
         )
+
+
+    @property
+    def llm_key_name(self) -> str:
+        return LLM_PROVIDERS[self.llm_provider][0]
 
 
 def _seconds(env: Mapping[str, str], name: str, default: int) -> int:

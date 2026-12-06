@@ -21,7 +21,20 @@ Có thể dùng tin mẫu đã gửi cho buổi đo SC-002. Luồng live dùng c
 3. Cho ít nhất 5 người xem một tin mẫu. Mỗi người ghi thị trường, giờ đích và xác suất tăng trong 30 giây. SC-002 đạt khi ít nhất 4 người điền đúng cả ba. Ghi số người tham gia, số đạt, thời gian đo và vấn đề đọc được phát hiện trong mục này.
 4. Nhóm duyệt khả năng sử dụng nguồn, đánh giá mô hình trên dữ liệu có độ phủ live phù hợp và kiểm tra quyền sử dụng dữ liệu trước khi kích hoạt kênh khách hàng.
 
+## Giai đoạn 4 đã xác minh · SC-003
+
+Các ca trong [test_news_digest.py](test_news_digest.py) dùng RSS mẫu, agent giả lập và bộ gửi giả lập.
+
+- **Giờ có tin phù hợp.** Bản tin 10:00 UTC có đúng 2 ý, mỗi ý có giờ đăng theo `Asia/Ho_Chi_Minh` và link bài gốc. Bài không liên quan bị loại. Tạo lại cùng giờ không sinh thêm bản tin hay mục gửi.
+- **Giờ trống.** Không sinh bản tin, không gọi agent tóm tắt, kênh giữ bản tin gần nhất.
+- **Bài trùng.** Bản sao cùng link (khác dấu `/` cuối) và bản ở nguồn khác cùng tiêu đề chỉ xuất hiện một lần.
+- **Bài đến muộn.** Bài đăng trước 10:00 nhưng nhận lúc 10:05 nằm trong bản tin 11:00. SQLite từ chối lưu bài nhận sau mốc chốt.
+- **Bản cập nhật.** Bài đổi tiêu đề xuất hiện lại với nhãn `Cập nhật`. Bài chỉ sửa một ký tự không xuất hiện lại.
+- **Phản hồi agent.** ID lạ và ID lặp bị bỏ qua. Bài agent bỏ sót và trường hợp agent timeout dùng tóm tắt đã phân loại.
+- **Lịch mỗi giờ.** Vòng tin tạo bản tin một lần gần đầu giờ và bỏ qua khi đã quá hạn. Lệnh `digest` in bản tin từ SQLite.
+
+Toàn bộ 40 ca pytest đạt. Còn chờ gửi thử bản tin vào kênh Discord test.
+
 ## Các giai đoạn tiếp theo
 
-- Kiểm tra bản tin mỗi giờ lọc bài trùng và mỗi ý mở được đúng link nguồn.
 - Kiểm tra mô hình huấn luyện lại được so với phiên bản đang dùng trên cùng giai đoạn kiểm tra.

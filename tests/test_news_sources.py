@@ -5,7 +5,8 @@ import httpx
 import pytest
 
 from gold_forecast.agents.llm_client import (
-    LLMIncomplete, LLMRefusal, LLMTimeout, OpenAIResponsesClient, StaticLLMClient,
+    ChatCompletionsClient, LLMIncomplete, LLMInvalidResponse, LLMRateLimited, LLMRefusal,
+    LLMTimeout, OpenAIResponsesClient, StaticLLMClient, create_llm,
 )
 from gold_forecast.agents.news_agent import NewsAgent
 from gold_forecast.data.news_sources import NewsSource, poll_news
@@ -106,3 +107,82 @@ def test_openai_timeout_has_explicit_error():
             adapter.complete(name="test_schema", schema={"type": "object"},
                              instructions="instructions", content="content")
 
+
+def _groq_reply(message, finish_reason="stop"):
+    return {"choices": [{"index": 0, "message": {"role": "assistant", **message},
+                         "finish_reason": finish_reason}]}
+
+
+def test_groq_sends_strict_schema_and_decodes_response():
+    def response(request):
+        assert str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
+        assert request.headers["authorization"] == "Bearer fake-key"
+        sent = json.loads(request.content)
+        assert sent["model"] == "openai/gpt-oss-20b"
+        assert sent["messages"] == [
+            {"role": "system", "content": "instructions"}, {"role": "user", "content": "content"},
+        ]
+        assert sent["response_format"] == {"type": "json_schema", "json_schema": {
+            "name": "test_schema", "strict": True, "schema": {"type": "object"},
+        }}
+        return httpx.Response(200, json=_groq_reply({"content": '{"relevant": true}'}))
+
+    with httpx.Client(transport=httpx.MockTransport(response)) as client:
+        adapter = create_llm(client, "groq", "fake-key", "openai/gpt-oss-20b")
+        assert isinstance(adapter, ChatCompletionsClient)
+        output = adapter.complete(name="test_schema", schema={"type": "object"},
+                                  instructions="instructions", content="content")
+    assert output == {"relevant": True}
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        (httpx.Response(429, json={"error": {"message": "rate limit"}}), LLMRateLimited),
+        (httpx.Response(400, json={"error": {"message": "schema"}}), LLMInvalidResponse),
+        (httpx.Response(200, json=_groq_reply({"content": None, "refusal": "no"})), LLMRefusal),
+        (httpx.Response(200, json=_groq_reply({"content": '{"a"'}, "length")), LLMIncomplete),
+        (httpx.Response(200, json=_groq_reply({"content": "not json"})), LLMInvalidResponse),
+        (httpx.Response(200, json={"choices": []}), LLMInvalidResponse),
+    ],
+)
+def test_groq_reports_unusable_replies(reply, error):
+    with httpx.Client(transport=httpx.MockTransport(lambda request: reply)) as client:
+        adapter = ChatCompletionsClient(client, "fake-key", "test-model")
+        with pytest.raises(error):
+            adapter.complete(name="test_schema", schema={"type": "object"},
+                             instructions="instructions", content="content")
+
+
+def test_groq_timeout_has_explicit_error():
+    def response(request):
+        raise httpx.ReadTimeout("test timeout", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(response)) as client:
+        with pytest.raises(LLMTimeout):
+            ChatCompletionsClient(client, "fake-key", "test-model").complete(
+                name="test_schema", schema={"type": "object"},
+                instructions="instructions", content="content")
+
+
+def test_rate_limit_stops_the_classification_batch(tmp_path):
+    feed = """<rss version="2.0"><channel>""" + "".join(
+        f"<item><guid>n{i}</guid><title>Update {i}</title><link>/news/{i}</link>"
+        f"<description>Text {i}</description><pubDate>Sat, 28 Nov 2026 09:4{i}:00 GMT</pubDate></item>"
+        for i in range(3)) + "</channel></rss>"
+    calls = []
+
+    def llm_response(request):
+        calls.append(request)
+        return httpx.Response(429, json={"error": {"message": "rate limit"}})
+
+    with Storage(tmp_path / "news.sqlite3") as storage:
+        with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=feed))) as client:
+            poll_news(storage, client, (_FED,), lambda: _NOW)
+        with httpx.Client(transport=httpx.MockTransport(llm_response)) as client:
+            agent = NewsAgent(storage, ChatCompletionsClient(client, "fake-key", "test-model"),
+                              lambda: _NOW + timedelta(seconds=20))
+            result = agent.classify_pending()
+        assert result.classified == 0 and len(result.failures) == 1
+        assert len(calls) == 1
+        assert len(storage.pending_news(_NOW + timedelta(minutes=1), 10)) == 3
