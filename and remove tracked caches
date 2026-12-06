@@ -1,0 +1,26 @@
+M	AGENTS.md
+D	SELECT f.forecast_id, f.base_close, o.target_close, o.label FROM forecasts f LEFT JOIN outcomes o USING (forecast_id) ORDER BY f.base_at
+D	src/gold_forecast/__pycache__/config.cpython-314.pyc
+D	src/gold_forecast/__pycache__/live.cpython-314.pyc
+D	src/gold_forecast/__pycache__/main.cpython-314.pyc
+D	src/gold_forecast/__pycache__/replay.cpython-314.pyc
+D	src/gold_forecast/__pycache__/storage.cpython-314.pyc
+D	src/gold_forecast/__pycache__/time_utils.cpython-314.pyc
+D	src/gold_forecast/agents/__pycache__/forecast_agent.cpython-314.pyc
+D	src/gold_forecast/agents/__pycache__/llm_client.cpython-314.pyc
+D	src/gold_forecast/agents/__pycache__/news_agent.cpython-314.pyc
+D	src/gold_forecast/data/__pycache__/binance_archive.cpython-314.pyc
+D	src/gold_forecast/data/__pycache__/candles.cpython-314.pyc
+D	src/gold_forecast/data/__pycache__/features.cpython-314.pyc
+D	src/gold_forecast/data/__pycache__/news_history.cpython-314.pyc
+D	src/gold_forecast/data/__pycache__/news_sources.cpython-314.pyc
+D	src/gold_forecast/delivery/__pycache__/discord.cpython-314.pyc
+D	src/gold_forecast/delivery/__pycache__/publisher.cpython-314.pyc
+D	src/gold_forecast/forecasting/__pycache__/evaluate.cpython-314.pyc
+D	src/gold_forecast/forecasting/__pycache__/predict.cpython-314.pyc
+D	src/gold_forecast/forecasting/__pycache__/train.cpython-314.pyc
+D	tests/__pycache__/test_discord_delivery.cpython-314-pytest-9.2.0.pyc
+D	tests/__pycache__/test_evaluate.cpython-314-pytest-9.2.0.pyc
+D	tests/__pycache__/test_forecast_replay.cpython-314-pytest-9.2.0.pyc
+D	tests/__pycache__/test_foundation.cpython-314-pytest-9.2.0.pyc
+D	tests/__pycache__/test_news_sources.cpython-314-pytest-9.2.0.pyc
