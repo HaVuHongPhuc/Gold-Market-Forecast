@@ -223,7 +223,7 @@ gold_market_forecast/
 
 ## Demo dashboard chỉ đọc
 
-Dashboard tối giản chạy cùng API WSGI, mặc định chỉ bind `127.0.0.1`. Chọn đúng DB đã có dữ liệu; API không thu thập dữ liệu, không gửi Discord và không ghi dự báo.
+Dashboard React/Vite đọc dữ liệu qua API WSGI chỉ đọc. Sau khi pull, bản React đã build nằm trong `web/dist/index.html`; chỉ cần chạy API để mở dashboard nếu chưa sửa giao diện. Backend/API mặc định bind `127.0.0.1`. Chọn đúng DB đã có dữ liệu; API không thu thập dữ liệu, không gửi Discord và không ghi dự báo.
 
 ```powershell
 $env:GOLD_DB_PATH = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-local.sqlite3"
@@ -235,7 +235,39 @@ try {
 }
 ```
 
-Mở `http://127.0.0.1:8765/`. API cung cấp `/api/health`, `/api/forecasts/latest`, `/api/forecasts/history?limit=50`, `/api/news?limit=30`, `/api/market/checks?limit=50` và `/api/sources/health`. Màn Lịch sử có bảng dấu vết từng lần kiểm tra nến Binance. Màn Bối cảnh liệt kê bài đã lưu kể cả bài chưa phân loại hoặc bị đánh dấu không liên quan; tin Discord dùng bài gần nhất làm ngữ cảnh dự phòng khi không có bài đủ điều kiện mới, ghi rõ đó là bài cũ và không phải căn cứ của dự báo hiện tại. Dừng bằng Ctrl+C. Không bind API trực tiếp ra Internet; trước khi triển khai cần thiết kế xác thực, TLS, giới hạn truy cập và sao lưu phù hợp.
+Mở `http://127.0.0.1:8765/`. Kiểm tra API tại `http://127.0.0.1:8765/api/health`. API cung cấp `/api/forecasts/latest`, `/api/forecasts/history`, `/api/forecasts/news`, `/api/forecasts/export.csv`, `/api/status`, `/api/news`, `/api/market/candles`, `/api/market/checks` và `/api/sources/health`. Dừng bằng Ctrl+C.
+
+### Chạy React/Vite ở chế độ phát triển
+
+Cần Node.js đáp ứng phiên bản trong lockfile: `^20.19.0` hoặc `>=22.12.0`, cùng npm. Giữ API đang chạy ở cổng `8765`, rồi mở terminal PowerShell thứ hai từ thư mục gốc dự án:
+
+```powershell
+Push-Location .\web\app
+try {
+    npm ci
+    npm run dev -- --host 127.0.0.1 --port 5173
+} finally {
+    Pop-Location
+}
+```
+
+Mở `http://127.0.0.1:5173/`. Vite tự chuyển request `/api` tới API tại `127.0.0.1:8765`; nếu API chưa chạy, giao diện sẽ báo lỗi kết nối. `npm ci` cài đúng phiên bản trong `package-lock.json`; `node_modules/` là thư mục cục bộ bị bỏ qua bởi Git.
+
+### Build giao diện sau khi sửa React
+
+Từ thư mục gốc chạy:
+
+```powershell
+Push-Location .\web\app
+try {
+    npm ci
+    npm run build
+} finally {
+    Pop-Location
+}
+```
+
+Build tạo/cập nhật `web/dist/index.html`. Sau đó chạy lại `serve-api`; API sẽ phục vụ bundle này tại `http://127.0.0.1:8765/`. Tiến trình live và `serve-api` phải được cấu hình cùng `GOLD_DB_PATH`. Nếu mở hai terminal PowerShell riêng, đặt cùng giá trị biến này trong cả hai terminal trước khi chạy mỗi tiến trình, nếu không dashboard có thể đọc một database khác và hiện trạng thái rỗng. Không bind API trực tiếp ra Internet; trước khi triển khai cần thiết kế xác thực, TLS, giới hạn truy cập và sao lưu phù hợp.
 
 ## Bảo mật và vận hành
 
