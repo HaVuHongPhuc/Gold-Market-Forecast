@@ -10,7 +10,7 @@ import pytest
 import dashboard_data as data
 from gold_forecast.api.app import create_app
 from gold_forecast.storage import Forecast, NewsItem, Storage
-from gold_forecast.time_utils import now_utc
+from gold_forecast.time_utils import as_utc, now_utc
 
 TABLES = {"/api/forecasts/history": data.forecast_history, "/api/news": data.news,
           "/api/sources/health": data.sources_health, "/api/market/checks": data.market_checks}
@@ -63,6 +63,13 @@ def test_returns_stored_values_with_links_labels_and_binance_status(monkeypatch)
     assert checks["status"].tolist() == ["error", "ok"]
 
 
+def test_health_reports_status_and_local_check_time(monkeypatch):
+    app = create_app(None, clock=lambda: as_utc("2026-12-01T00:00:00Z"))
+    body = b"".join(app({"REQUEST_METHOD": "GET", "PATH_INFO": "/api/health"}, lambda *_: None))
+    serve(monkeypatch, lambda path, _: httpx.Response(200 if path == "/api/health" else 404, content=body))
+    assert data.health() == {"status": "ok", "checked_at": pd.Timestamp("2026-12-01 07:00")}
+
+
 def test_empty_database_returns_empty_tables_with_columns(monkeypatch):
     with Storage(":memory:") as db:
         serve_storage(monkeypatch, db)
@@ -75,6 +82,7 @@ def test_empty_database_returns_empty_tables_with_columns(monkeypatch):
 
 def test_missing_fields_become_blank(monkeypatch):
     serve(monkeypatch, lambda path, _: httpx.Response(200, json={"items": [{}], "sources": [{}]}))
+    assert data.health() == {"status": None, "checked_at": None}
     latest = data.latest_forecast()
     assert latest["prob_up"] is None and latest["target_at"] is None and latest["expired"] is True
     for read in TABLES.values():
@@ -86,7 +94,7 @@ def test_unreachable_api_raises_offline_with_start_command(monkeypatch):
     def reply(*_):
         raise httpx.ConnectError("refused")
     serve(monkeypatch, reply)
-    for read in (data.latest_forecast, *TABLES.values()):
+    for read in (data.health, data.latest_forecast, *TABLES.values()):
         with pytest.raises(data.ApiOffline, match="serve-api"):
             read()
 

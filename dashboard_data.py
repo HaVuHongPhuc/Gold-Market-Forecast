@@ -34,6 +34,14 @@ class ApiOffline(ApiError):
     """Không kết nối được API, mọi lời gọi khác cũng sẽ lỗi."""
 
 
+def health() -> dict:
+    """API có đang chạy không: status là "ok", checked_at là giờ API trả lời. API tắt thì ném ApiOffline.
+
+    Chỉ nói về API. Tình trạng nguồn tin nằm ở sources_health(), giá Binance ở market_checks().
+    """
+    return _row(_frame([_get("/api/health")], ["status", "checked_at"]))
+
+
 def latest_forecast() -> dict | None:
     """Dự báo mới nhất, None khi chưa có. Trường thiếu là None.
 
@@ -43,7 +51,7 @@ def latest_forecast() -> dict | None:
     table = _table("/api/forecasts/latest", _FORECAST)
     if table.empty:
         return None
-    row = {name: None if pd.isna(value) else value for name, value in table.iloc[0].items()}
+    row = _row(table)
     row["expired"] = row["target_at"] is None or bool(row["target_at"] <= _now())
     return row
 
@@ -90,7 +98,18 @@ def _now() -> pd.Timestamp:
 
 
 def _table(path: str, columns: list[str], key: str = "items") -> pd.DataFrame:
-    table = pd.DataFrame(_fetch(path, key)).reindex(columns=columns)
+    rows = _get(path).get(key)
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ApiError(f"API trả dữ liệu sai định dạng cho {path}.")
+    return _frame(rows, columns)
+
+
+def _row(table: pd.DataFrame) -> dict:
+    return {name: None if pd.isna(value) else value for name, value in table.iloc[0].items()}
+
+
+def _frame(rows: list[dict], columns: list[str]) -> pd.DataFrame:
+    table = pd.DataFrame(rows).reindex(columns=columns)
     for name in columns:
         if name.endswith("_at"):
             stamps = pd.to_datetime(table[name], utc=True, errors="coerce", format="ISO8601")
@@ -100,13 +119,13 @@ def _table(path: str, columns: list[str], key: str = "items") -> pd.DataFrame:
     return table
 
 
-def _fetch(path: str, key: str) -> list[dict]:
+def _get(path: str) -> dict:
     base = os.environ.get("GOLD_API_URL", "http://127.0.0.1:8765").rstrip("/")
     try:
         # trust_env=False: proxy của máy không được chặn localhost.
         response = httpx.get(base + path, timeout=5, trust_env=False)
         response.raise_for_status()
-        rows = response.json()[key]
+        body = response.json()
     except httpx.ReadTimeout as exc:
         raise ApiOffline(f"API tại {base} đang bận. Hãy đóng các tab trình duyệt đang mở địa chỉ này "
                          "rồi tải lại trang.") from exc
@@ -115,8 +134,8 @@ def _fetch(path: str, key: str) -> list[dict]:
                          "Hãy chạy lệnh serve-api theo README rồi tải lại trang.") from exc
     except httpx.HTTPStatusError as exc:
         raise ApiError(f"API trả lỗi {exc.response.status_code} cho {path}.") from exc
-    except (ValueError, KeyError, TypeError) as exc:
+    except ValueError as exc:
         raise ApiError(f"API trả dữ liệu sai định dạng cho {path}.") from exc
-    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+    if not isinstance(body, dict):
         raise ApiError(f"API trả dữ liệu sai định dạng cho {path}.")
-    return rows
+    return body
