@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 LLM_PROVIDERS = {
     "groq": ("GROQ_API_KEY", "openai/gpt-oss-20b"),
     "openai": ("OPENAI_API_KEY", "gpt-6.1-terra"),
+    "gemini": ("GEMINI_API_KEY", "gemini-helium"),
 }
 
 
@@ -28,12 +29,13 @@ class Settings:
     rss_enabled: bool
     llm_enabled: bool
     discord_enabled: bool
-    llm_provider: Literal["groq", "openai"]
+    llm_provider: Literal["groq", "openai", "gemini"]
     llm_model: str
     llm_api_key: str | None = field(repr=False)
     discord_webhook_url: str | None = field(repr=False)
     discord_review_webhook_url: str | None = field(repr=False)
     discord_test_webhook_url: str | None = field(default=None, repr=False)
+    discord_customer_webhook_url: str | None = field(default=None, repr=False)
     news_freshness_seconds: int = 900
 
     @classmethod
@@ -41,7 +43,7 @@ class Settings:
         cls,
         mode: Literal["replay", "live"] = "replay",
         environ: Mapping[str, str] | None = None,
-        *, delivery_channel: Literal["local", "test", "common"] | None = None,
+        *, delivery_channel: Literal["local", "test", "common", "customer"] | None = None,
     ) -> "Settings":
         if mode not in {"replay", "live"}:
             raise ValueError("mode must be replay or live")
@@ -73,7 +75,7 @@ class Settings:
 
         provider = env.get("LLM_PROVIDER", "").strip().lower() or "groq"
         if provider not in LLM_PROVIDERS:
-            raise ValueError("LLM_PROVIDER must be groq or openai")
+            raise ValueError("LLM_PROVIDER must be groq, openai, or gemini")
         key_name, default_model = LLM_PROVIDERS[provider]
 
         rss_enabled = mode == "live" and _enabled(env, "GOLD_ENABLE_RSS")
@@ -105,6 +107,10 @@ class Settings:
             ),
             discord_test_webhook_url=_secret(env, "GOLD_DISCORD_TEST_WEBHOOK_URL",
                                              discord_enabled and delivery_channel == "test"),
+            discord_customer_webhook_url=_secret(
+                env, "GOLD_DISCORD_CUSTOMER_WEBHOOK_URL",
+                discord_enabled and delivery_channel == "customer",
+            ),
             news_freshness_seconds=_seconds(env, "GOLD_NEWS_FRESHNESS_SECONDS", 900),
         )
 

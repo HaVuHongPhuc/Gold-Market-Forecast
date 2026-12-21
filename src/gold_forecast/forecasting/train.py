@@ -58,7 +58,12 @@ def _news_features(index, cutoffs, events):
 
 
 def dataset(candles_path: Path, news_path: Path | None, coverage_path: Path | None,
-            *, price_delay_seconds: int = 60) -> pd.DataFrame:
+            *, price_delay_seconds: int = 60,
+            news_timing: str = "all") -> pd.DataFrame:
+    if news_timing not in {"all", "observed", "simulated"}:
+        raise ValueError("news_timing must be all, observed, or simulated")
+    if news_path is None and news_timing != "all":
+        raise ValueError("news_timing filters require a news events file")
     if not 0 < price_delay_seconds < HORIZON.total_seconds():
         raise ValueError("price delay must fit the forecast horizon")
     candles = read_candles(candles_path).candles
@@ -92,6 +97,10 @@ def dataset(candles_path: Path, news_path: Path | None, coverage_path: Path | No
         events = read_events(news_path)
         if any(event.timing == "fixture" for event in events):
             raise ValueError("synthetic replay events cannot be used for historical evaluation")
+        if news_timing != "all":
+            events = [event for event in events if event.timing == news_timing]
+        if news_timing == "observed" and not events:
+            raise ValueError("no prospectively observed news exists in this dataset")
         cutoffs = frame.index + delay
         start, end = (as_utc(coverage[name]) for name in ("start", "end_exclusive"))
         if start + timedelta(days=1) >= end:
@@ -112,8 +121,10 @@ def _metrics(labels, probabilities):
 
 
 def train_models(candles_path: Path, output_dir: Path, news_path: Path | None = None,
-                 coverage_path: Path | None = None, *, price_delay_seconds: int = 60) -> dict:
-    data = dataset(candles_path, news_path, coverage_path, price_delay_seconds=price_delay_seconds)
+                 coverage_path: Path | None = None, *, price_delay_seconds: int = 60,
+                 news_timing: str = "all") -> dict:
+    data = dataset(candles_path, news_path, coverage_path, price_delay_seconds=price_delay_seconds,
+                   news_timing=news_timing)
     if len(data) < 100:
         raise ValueError("at least 100 valid labeled rows are needed for chronological evaluation")
     combined = news_path is not None
@@ -177,11 +188,13 @@ def train_models(candles_path: Path, output_dir: Path, news_path: Path | None = 
             digest.update(sha256(path.read_bytes()).digest())
     digest.update(Path(__file__).read_bytes())
     digest.update(str(price_delay_seconds).encode("ascii"))
+    digest.update(news_timing.encode("ascii"))
     version = FEATURE_VERSION + "-" + digest.hexdigest()[:12]
     output_dir.mkdir(parents=True, exist_ok=True)
     report = {"version": version, "feature_version": FEATURE_VERSION, "candidate_only": True,
               "price_delay_seconds": price_delay_seconds, "eligible_n": len(data),
-              "coverage": news_scope, "folds": reports, "metrics": metrics, "artifacts": {}}
+              "coverage": news_scope, "news_timing_scope": news_timing,
+              "folds": reports, "metrics": metrics, "artifacts": {}}
     for name, (columns, estimator) in models.items():
         model = Model(f"{name}-{version}", columns, estimator)
         artifact = output_dir / f"{model.version}.pkl"

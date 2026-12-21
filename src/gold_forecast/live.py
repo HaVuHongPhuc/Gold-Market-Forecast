@@ -25,12 +25,47 @@ DIGEST_GRACE = timedelta(minutes=15)
 
 
 def price_cycle(storage, settings, agent, client, bases, *, clock=now_utc):
-    prices, latency = fetch_closed_spot(client, settings.symbol, clock=clock)
+    try:
+        prices, latency = fetch_closed_spot(client, settings.symbol, clock=clock)
+    except (httpx.HTTPError, ValueError) as exc:
+        checked_at = as_utc(clock())
+        for base in bases:
+            storage.record_market_check(
+                settings.symbol, base, checked_at, status="error", error=type(exc).__name__,
+            )
+        raise
+    checked_at = as_utc(clock())
     storage.save_candles(prices)
     scored = reconcile_forecasts(storage, clock())
     warmup = min(bases) - timedelta(hours=8)
-    prices = storage.candles_since(settings.symbol, warmup)
-    states = {base: agent.forecast(base, prices) for base in bases}
+    stored_prices = storage.candles_since(settings.symbol, warmup)
+    returned_by_close = {candle.closed_at: candle for candle in prices}
+    latest = max(prices, key=lambda candle: candle.closed_at, default=None)
+    states = {}
+    for base in bases:
+        base_candle = returned_by_close.get(base)
+        age = (checked_at - latest.closed_at).total_seconds() if latest else None
+        storage.record_market_check(
+            settings.symbol, base, checked_at,
+            status="ok" if base_candle is not None else "missing_expected_candle",
+            request_latency_seconds=latency,
+            latest_closed_at=latest.closed_at if latest else None,
+            latest_observed_at=latest.observed_at if latest else None,
+            candle_age_seconds=age,
+            base_candle_observed_at=base_candle.observed_at if base_candle else None,
+        )
+        print(
+            f"market_check base={base.isoformat()} status="
+            f"{'ok' if base_candle is not None else 'missing_expected_candle'} "
+            f"latest_closed_at={latest.closed_at.isoformat() if latest else 'none'} "
+            f"latest_observed_at={latest.observed_at.isoformat() if latest and latest.observed_at else 'none'} "
+            f"candle_age_seconds={age if age is not None else 'none'} "
+            f"request_latency_seconds={latency:.3f}"
+        )
+        if base_candle is None:
+            states[base] = "waiting_price"
+            continue
+        states[base] = agent.forecast(base, stored_prices)
     return latency, scored, states
 
 
@@ -64,28 +99,42 @@ def _news_loop(db_path, settings, stopping, once, destination, prefix):
           httpx.Client(timeout=settings.http_timeout_seconds) as llm):
         model = (create_llm(llm, settings.llm_provider, settings.llm_api_key, settings.llm_model)
                  if settings.llm_enabled else None)
-        agent = NewsAgent(storage, model)
+        agent = NewsAgent(storage, model, freshness_seconds=settings.news_freshness_seconds)
         while not stopping.is_set():
             try:
-                polls = poll_news(storage, feeds)
-                print("news", " ".join(f"{result.source_id}={result.status}" for result in polls))
+                polls = poll_news(storage, feeds, retry_wait=stopping.wait)
+                print("news", " ".join(
+                    f"{result.source_id}={result.status}"
+                    f" inserted={result.inserted} attempts={result.attempts}"
+                    f" http={result.status_code}"
+                    f" backfill={result.backfill_mode}"
+                    + (f" error={result.error}" if result.error else "")
+                    for result in polls
+                ))
+                if stopping.is_set():
+                    return
                 if model is not None:
                     count = agent.classify_pending(10)
                     print(f"classified={count.classified} pending_errors={len(count.failures)}")
+                    for failure in count.failures:
+                        print(f"classification_error={failure}")
                 digest = digest_cycle(agent, settings.timezone, destination,
                                       grace=grace, prefix=prefix)
                 if digest is not None and digest.status != "duplicate":
                     print(f"digest={digest.status} articles={digest.articles} "
                           f"agent={digest.agent_used}")
             except (sqlite3.Error, ValueError) as exc:
-                print(f"news cycle failed: {type(exc).__name__}")
+                # Escape non-ASCII details so Windows console encodings cannot hide the cause.
+                detail = ascii(str(exc))
+                print(f"news cycle failed: {type(exc).__name__}: {detail}")
             if once or stopping.wait(settings.news_poll_seconds):
                 return
 
 
 def live(settings, db_path: Path, channel: str, artifact: Path | None, *, once=False) -> None:
     webhook = {"local": None, "test": settings.discord_test_webhook_url,
-               "common": settings.discord_webhook_url}[channel]
+               "common": settings.discord_webhook_url,
+               "customer": settings.discord_customer_webhook_url}[channel]
     if channel != "local" and (not settings.discord_enabled or webhook is None):
         raise ValueError("enable Discord and configure the selected channel webhook")
     if channel != "local" and not (settings.rss_enabled and settings.llm_enabled):

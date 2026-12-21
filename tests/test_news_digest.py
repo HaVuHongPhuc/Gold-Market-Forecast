@@ -11,13 +11,13 @@ import httpx
 import pytest
 
 from gold_forecast.agents.llm_client import LLMTimeout
-from gold_forecast.agents.news_agent import NewsAgent
+from gold_forecast.agents.news_agent import NewsAgent, _link_key
 from gold_forecast.data.news_sources import NewsSource, poll_news
 from gold_forecast.delivery.publisher import MemorySender, publish_ready
 from gold_forecast.live import digest_cycle
 from gold_forecast.main import main
 from gold_forecast.replay import ReplayClock
-from gold_forecast.storage import Storage
+from gold_forecast.storage import NewsItem, Storage
 from gold_forecast.time_utils import as_utc, utc_text
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -120,11 +120,17 @@ def test_hour_with_relevant_news_creates_one_digest_with_source_links(tmp_path):
         assert build(storage, llm, HOUR).status == "duplicate"
         [message] = sent(storage)
         assert sent(storage) == []
-    assert message.splitlines() == [
-        "**Bản tin vàng · 28/11/2026 17:00** (Asia/Ho_Chi_Minh)",
-        f"• Chính trị · 28/11/2026 16:10 · Ý chính Sanctions package adopted · <{SANCTIONS}>",
-        f"• Kinh tế · 28/11/2026 16:20 · Ý chính Policy rate decision · <{RATE}>",
-    ]
+    lines = message.splitlines()
+    assert lines[0] == "**Bản tin vàng · 28/11/2026 17:00** (Asia/Ho_Chi_Minh)"
+    assert lines[1] == "Mốc chốt: 28/11/2026 17:00 (Asia/Ho_Chi_Minh)"
+    assert lines[2] == "Giờ đăng/nhận/xử lý đều hiển thị theo múi giờ ghi ở tiêu đề."
+    assert lines[3].startswith("Nguồn: ") and "chưa có lần kiểm tra" in lines[3]
+    assert (f"• Chính trị · đăng 28/11/2026 16:10 · nhận 28/11/2026 16:30 · "
+            f"xử lý 28/11/2026 16:30 · eu_mock · Ý chính Sanctions package adopted · "
+            f"<{SANCTIONS}>") in lines
+    assert (f"• Kinh tế · đăng 28/11/2026 16:20 · nhận 28/11/2026 16:30 · "
+            f"xử lý 28/11/2026 16:30 · fed_mock · Ý chính Policy rate decision · "
+            f"<{RATE}>") in lines
 
 
 def test_late_article_moves_to_next_hour_and_quiet_hour_sends_nothing(tmp_path):
@@ -138,7 +144,8 @@ def test_late_article_moves_to_next_hour_and_quiet_hour_sends_nothing(tmp_path):
         messages = sent(storage)
         latest = storage.latest_digest(HOUR + timedelta(hours=2))
     assert len(messages) == 2
-    assert f"28/11/2026 16:55 · Ý chính CPI release · <{CPI}>" in messages[1]
+    assert (f"đăng 28/11/2026 16:55 · nhận 28/11/2026 17:05 · "
+            f"xử lý 28/11/2026 17:05 · fed_mock · Ý chính CPI release · <{CPI}>") in messages[1]
     assert RATE not in messages[1] and SANCTIONS not in messages[1]
     assert latest["hour_at"] == utc_text(HOUR + timedelta(hours=1))
     assert llm.requests.count("gold_news_digest") == 2
@@ -190,11 +197,17 @@ def test_only_significant_updates_reappear(tmp_path):
         result = build(storage, llm, HOUR + timedelta(hours=1))
         messages = sent(storage)
     assert result.articles == 2
-    lines = messages[1].splitlines()[1:]
+    lines = [line for line in messages[1].splitlines() if line.startswith("•")]
     assert lines == [
-        f"• Kinh tế · 28/11/2026 16:20 · Cập nhật · Ý chính Policy rate decision (revised statement) · <{RATE}>",
-        f"• Kinh tế · 28/11/2026 16:55 · Ý chính CPI release · <{CPI}>",
+        f"• Kinh tế · đăng 28/11/2026 16:20 · nhận 28/11/2026 17:30 · xử lý 28/11/2026 17:30 · fed_mock · Cập nhật · Ý chính Policy rate decision (revised statement) · <{RATE}>",
+        f"• Kinh tế · đăng 28/11/2026 16:55 · nhận 28/11/2026 17:05 · xử lý 28/11/2026 17:05 · fed_mock · Ý chính CPI release · <{CPI}>",
     ]
+
+
+def test_canonical_link_key_collapses_tracking_and_timezone_host_variants():
+    assert _link_key("http://www.example.com/a/?utm_source=rss&b=2&a=1#top") == _link_key(
+        "https://example.com/a?a=1&b=2&fbclid=tracking"
+    )
 
 
 def test_agent_failure_falls_back_to_stored_summaries(tmp_path):
@@ -208,6 +221,24 @@ def test_agent_failure_falls_back_to_stored_summaries(tmp_path):
         [message] = sent(storage)
     assert (result.status, result.agent_used) == ("created", False)
     assert f"Tóm tắt Policy rate decision · <{RATE}>" in message
+
+
+def test_classification_failure_is_left_pending_with_review_marker():
+    class BrokenClassifier(FakeLLM):
+        def complete(self, *, name, schema, instructions, content):
+            raise LLMTimeout("timeout")
+
+    at = HOUR - timedelta(minutes=2)
+    item = NewsItem("fed_mock", "pending-1", "v1", "economy", RATE,
+                    "Policy announcement", "Short excerpt", at - timedelta(minutes=1), at)
+    with Storage(":memory:") as storage:
+        storage.record_news_poll("fed_mock", "economy", at, [item])
+        result = NewsAgent(storage, BrokenClassifier(), lambda: at + timedelta(seconds=5)).classify_pending()
+        [pending] = storage.pending_news(at + timedelta(minutes=1), 5)
+    assert result.classified == 0 and result.failures
+    assert pending["review_required"] == 1
+    assert pending["review_reason"] == "LLMTimeout"
+    assert pending["processed_at"] is None
 
 
 def test_storage_rejects_articles_received_after_the_cutoff(tmp_path):

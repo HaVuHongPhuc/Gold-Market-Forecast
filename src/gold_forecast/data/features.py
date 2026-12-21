@@ -65,6 +65,7 @@ class NewsContext:
     values: dict[str, float]
     statuses: dict[str, str]
     events: tuple
+    latest_saved_events: tuple = ()
 
     @property
     def ready(self) -> bool:
@@ -91,4 +92,7 @@ def live_news(storage: Storage, cutoff: datetime, freshness: timedelta,
         for window in WINDOWS:
             values[f"{group}_count_{window}m"] = sum(age <= window for age in ages)
         values[f"{group}_age_minutes"] = min(ages, default=float("nan"))
-    return NewsContext(values, statuses, recent)
+    # Older saved stories are display-only fallback. Keep them separate from `recent`,
+    # which alone is used to construct forecast features.
+    latest_saved = storage.latest_saved_articles(cutoff)
+    return NewsContext(values, statuses, recent, latest_saved)

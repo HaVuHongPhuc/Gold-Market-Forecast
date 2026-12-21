@@ -1,5 +1,32 @@
 # Dữ liệu dự án
 
+<!-- T042: phần danh mục nguồn RSS live được phép được bổ sung trong task này. -->
+## Danh mục nguồn tin live được phép
+
+Danh mục dưới đây là bộ feed khởi đầu của đồ án. `news_sources.py` lưu nhà phát hành, nhóm, phạm vi, tên miền bài gốc, cách ghi nguồn và trang điều khoản. `url` trong code là URL feed; link của mỗi bài được đọc từ chính feed và lưu riêng. Tần suất chung lấy từ `GOLD_NEWS_POLL_SECONDS`, mặc định **300 giây (5 phút)** cho mỗi nguồn.
+
+| ID trong code | Nhóm | Feed RSS | Domain bài gốc | Nhà phát hành và phạm vi | Attribution hiển thị | Chu kỳ danh mục | Điều khoản/tài liệu chính thức |
+|---|---|---|---|---|---|---|---|
+| `fed_monetary` | Kinh tế | [press_monetary.xml](https://www.federalreserve.gov/feeds/press_monetary.xml) | `www.federalreserve.gov` | Federal Reserve Board; thông cáo chính sách tiền tệ | `Federal Reserve Board` | 300 giây | [Disclaimer và copyright](https://www.federalreserve.gov/disclaimer.htm). Nội dung Board thường thuộc public domain và yêu cầu dẫn nguồn; hình ảnh, logo hoặc nội dung bên thứ ba có thể có quyền riêng. |
+| `bls_cpi` | Kinh tế | [cpi.rss](https://www.bls.gov/feed/cpi.rss) | `www.bls.gov` | U.S. Bureau of Labor Statistics; thông cáo CPI | `U.S. Bureau of Labor Statistics` | 300 giây | [Copyright information](https://www.bls.gov/opub/copyright-information.htm). BLS cho phép dùng nội dung public domain và đề nghị dẫn nguồn; ảnh/minh họa có bản quyền được loại trừ. |
+| `bls_employment` | Kinh tế | [empsit.rss](https://www.bls.gov/feed/empsit.rss) | `www.bls.gov` | U.S. Bureau of Labor Statistics; Employment Situation | `U.S. Bureau of Labor Statistics` | 300 giây | [Copyright information](https://www.bls.gov/opub/copyright-information.htm). Cùng quy tắc attribution BLS ở trên. |
+| `eu_council` | Chính trị | [pressreleases.ashx](https://www.consilium.europa.eu/en/rss/pressreleases.ashx) | `www.consilium.europa.eu` | Council of the European Union; feed thông cáo chung, agent lọc tin chính trị/đối ngoại liên quan | `Council of the European Union / European Union` | 300 giây | [Copyright notice](https://www.consilium.europa.eu/about-site/copyright/). Ghi nguồn, không bóp méo ý nghĩa và nêu rõ thay đổi; nội dung bên thứ ba có thể cần quyền riêng. |
+
+**Giới hạn truy cập và cách dùng.** Chu kỳ 300 giây trong danh mục là giá trị mặc định chung hiện tại. Khi chạy live, `GOLD_NEWS_POLL_SECONDS` cấu hình chu kỳ thực tế cho tất cả feed. Các trang RSS chính thức được rà soát không nêu một quota polling bằng số cụ thể. Ứng dụng gửi một GET tới mỗi feed trong mỗi chu kỳ và lưu trạng thái đọc; chính sách retry, giới hạn body và khả năng backfill được mô tả bên dưới. RSS thường cung cấp tiêu đề, vài dòng đầu hoặc trích đoạn và link để mở toàn bài, nên hệ thống chỉ được tóm tắt nội dung thực tế có trong feed, trừ khi sau này nhóm xác minh quyền lấy toàn văn. Chỉ dùng ảnh/logo hoặc nội dung bên thứ ba sau khi kiểm tra quyền tương ứng.
+
+<!-- T043: ghi nhận quy tắc parser feed và URL được bổ sung. -->
+Parser theo chuyển hướng của URL feed, dùng URL cuối cùng để xử lý link tương đối, chuẩn hóa scheme/domain, bỏ fragment và chỉ chấp nhận HTTP(S) link thuộc domain đã khai báo cho nguồn. Thời gian đăng và nhận được chuẩn hóa UTC; tiêu đề/mô tả được giải mã entity và bỏ HTML. Excerpt trống vẫn được lưu trống nếu feed không cung cấp mô tả. Parser không tải trang bài, nên dữ liệu lưu là excerpt từ feed chứ không phải toàn văn; link bài có thể tự chuyển hướng khi người dùng mở.
+
+<!-- T044: ghi nhận giới hạn retry, body và khả năng khôi phục RSS. -->
+Vòng đọc tin thử tối đa 3 lần cho timeout/lỗi kết nối và HTTP 408, 425, 429, 500, 502, 503 hoặc 504; backoff mặc định là 1 rồi 2 giây. Với `Retry-After`, hệ thống chỉ thử lại nếu có thể chờ đúng thời gian đó trong tối đa 10 giây; nếu máy chủ yêu cầu lâu hơn, nguồn được ghi lỗi và lần đọc sau theo lịch sẽ thử lại. Mỗi lần thử dùng timeout `GOLD_HTTP_TIMEOUT_SECONDS` (mặc định 15 giây). Body được đọc theo luồng và chặn ở 2 MB, kể cả khi `Content-Length` thiếu hoặc khai sai. Nếu một feed lỗi, vòng đọc tiếp tục sang nguồn khác; vòng lấy giá chạy độc lập.
+
+Các RSS được khai báo `current_feed_window_only`: mỗi lần đọc nhận lại mọi bài còn nằm trong cửa sổ hiện tại của feed, SQLite bỏ bản ghi trùng. Đây không phải API lưu trữ và không bảo đảm khôi phục bài đã rời khỏi feed trong thời gian hệ thống ngắt. Log live in `backfill=current_feed_window_only` để người vận hành thấy giới hạn này.
+
+<!-- T045: mô tả dấu vết thu thập và nguồn gốc thời gian trong SQLite. -->
+Mỗi dòng `news_source_checks` lưu `checked_at` UTC, trạng thái, HTTP `status_code` nếu có, `item_count` là số mục parser đọc hợp lệ, `inserted_count` là số bản ghi mới thật sự lưu, `skipped_count`, lỗi đã làm sạch và `timing`. `latest_news_checks()` trả thêm `last_success_at` của lần đọc thành công gần nhất. Mỗi `news_items` giữ URL đã chuẩn hóa, `version`, `published_at`, `received_at`, `processed_at` và provenance `timing`. Dữ liệu live dùng `observed`; replay/archive giữ `simulated` hoặc `fixture`. Bản ghi DB cũ không xác định được giữ `legacy_unknown`, không được xem là giờ quan sát thật.
+
+Danh mục được đối chiếu với hướng dẫn RSS của [Federal Reserve](https://www.federalreserve.gov/feeds/feeds.htm), [BLS](https://www.bls.gov/feed/) và [Council RSS](https://www.consilium.europa.eu/about-site/rss/) ngày 16/12/2026. Danh sách này xác định nguồn ban đầu, không bảo đảm các feed có đủ mọi tin kinh tế hoặc chính trị.
+
 ## Bộ dữ liệu mẫu
 
 Ba CSV trong `sample/` là dữ liệu **mô phỏng**, dùng để phát lại và đối chiếu. Tất cả thời điểm dùng ISO 8601 UTC với hậu tố `Z`. Mã cặp trong dữ liệu là `PAXGUSDT`.
@@ -65,3 +92,10 @@ $env:PYTHONPATH = (Resolve-Path .\src).Path
 Có thể mở từng `source_url` để kiểm tra ngày và giờ. Mỗi dòng có ID ổn định từ URL và phiên bản `archive-metadata-v1` cho metadata đã thu thập. Dòng thời gian Hội đồng EU giới hạn ở danh mục trừng phạt Nga. Giờ trên trang EU được quy đổi theo giờ Brussels. Mốc của bài ngày 25/11/2026 xuất hiện ở cả kho và RSS khớp tại 10:09 UTC. [Lịch FOMC](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) · [Kho CPI](https://www.bls.gov/bls/news-release/cpi.htm) · [Kho Employment Situation](https://www.bls.gov/bls/news-release/empsit.htm) · [Lịch BLS 2025](https://www.bls.gov/schedule/2025/) · [Lịch BLS 2026](https://www.bls.gov/schedule/2026/) · [Dòng thời gian Hội đồng EU](https://www.consilium.europa.eu/en/policies/sanctions-against-russia/timeline-sanctions-against-russia/?taxonomyId=271842c3-2535-4f5a-a049-bcdab2758865&taxonomyId=6b7901c5-1094-4713-add8-3364400eee98&taxonomyId=cdbe8528-3c88-44c0-b6f8-ce3b78dde82d)
 
 Kho lịch sử xác minh được các mốc công bố và danh mục trên. Toàn bộ `received_at = published_at + 1 phút` và `processed_at = published_at + 2 phút` là **mô phỏng**, đánh dấu `timing=simulated`. Chưa có nhật ký nhận và phân loại thật, tình trạng RSS theo từng kỳ hay lịch sử sửa nội dung bài. Huấn luyện dùng số lượng và độ mới sự kiện. Báo cáo có trạng thái `research-only` để nhóm kiểm tra mô hình trước khi cân nhắc công bố.
+# Ghi chú T046–T054 về dữ liệu tin
+
+- Danh sách nguồn được phép nằm trong `src/gold_forecast/data/news_sources.py`; parser chỉ giữ excerpt do RSS trả về, không tải hoặc tuyên bố đã đọc toàn văn.
+- URL bài được chuẩn hóa: bỏ fragment và tham số tracking `utm_*`, `fbclid`, `gclid`, `mc_cid`, `mc_eid`; link tương đối được ghép với URL cuối sau redirect. Bài gốc vẫn lưu cùng source ID, ID bài và hash version.
+- `received_at` chỉ là giờ do runtime thực sự ghi khi poll. `processed_at` chỉ là giờ phân loại thực sự kết thúc. CSV/archive mang `timing=simulated` vẫn phải tách khỏi phép đo live.
+- `data/demo/` chưa có bộ tin xác thực prospective. Không chép các bài trong archive mô phỏng sang đây và không thay URL fixture bằng URL thật.
+- Notebook `notebooks/phase5_live_news_validation.ipynb` mặc định không gọi mạng. Sau khi nhóm chủ động bật cờ, nó đọc RSS thật một lượt và in HTTP status, UTC nhận, độ trễ và link bài; chưa có lần chạy live được ghi nhận.

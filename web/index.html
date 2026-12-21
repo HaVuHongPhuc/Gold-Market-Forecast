@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gold Market Forecast</title>
+  <style>
+    :root{font:16px/1.5 system-ui,sans-serif;color:#172033;background:#f3f6fb}*{box-sizing:border-box}
+    body{margin:0}header{background:#102746;color:white;padding:1.25rem max(1rem,calc((100% - 1100px)/2))}
+    main{max-width:1100px;margin:auto;padding:1.25rem}nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}
+    button{border:1px solid #aab8ca;background:white;border-radius:.5rem;padding:.65rem 1rem;color:#17324f;cursor:pointer}
+    button[aria-pressed=true]{background:#173f69;color:white}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:1rem}
+    section,.card{background:white;border:1px solid #dce3ed;border-radius:.8rem;padding:1rem;margin-bottom:1rem}
+    h1,h2{margin:.1rem 0 .6rem}h1{font-size:1.35rem}h2{font-size:1.1rem}.prob{font-size:2rem;font-weight:700;color:#075985}
+    .muted{color:#5b6677}.status{padding:.15rem .5rem;border-radius:1rem;background:#e7f4ec;display:inline-block}
+    .error{background:#fff0eb;color:#913b20}.item{padding:.75rem 0;border-top:1px solid #e7ebf1}.item a{overflow-wrap:anywhere}
+    table{border-collapse:collapse;width:100%;font-size:.92rem}td,th{text-align:left;padding:.55rem;border-bottom:1px solid #e7ebf1}
+    @media(max-width:520px){main{padding:.75rem}header{padding:1rem}.desktop{display:none}}
+  </style>
+</head>
+<body>
+<header><h1>Gold Market Forecast</h1><div>PAXG/USDT · thông tin từ bản ghi đã lưu</div></header>
+<main>
+  <nav aria-label="Màn hình sản phẩm">
+    <button data-view="overview" aria-pressed="true">Tổng quan</button>
+    <button data-view="context" aria-pressed="false">Bối cảnh & nguồn</button>
+    <button data-view="history" aria-pressed="false">Lịch sử</button>
+  </nav>
+  <p id="updated" class="muted">Đang đọc API cục bộ…</p>
+  <section id="overview"><h2>Dự báo gần nhất</h2><div id="latest" class="card">Đang tải…</div></section>
+  <section id="context" hidden><h2>Tin đã lưu và tình trạng nguồn</h2><p class="muted">Khi chưa có bài mới, các bài đã lưu vẫn được liệt kê cùng trạng thái phân loại và thời điểm.</p><div class="grid"><div class="card"><h2>Bài báo đã lưu</h2><div id="news">Đang tải…</div></div><div class="card"><h2>Sức khỏe nguồn</h2><div id="sources">Đang tải…</div></div></div></section>
+  <section id="history" hidden><h2>Lịch sử dự báo & kết quả</h2><div id="rows">Đang tải…</div><div class="card"><h2>Kiểm tra dữ liệu giá Binance theo kỳ</h2><div id="market-checks">Đang tải…</div></div></section>
+</main>
+<script>
+const fmt=(s)=>s?new Date(s).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'—';
+const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
+async function get(url){const r=await fetch(url,{headers:{Accept:'application/json'},cache:'no-store'});if(!r.ok)throw Error('API '+r.status);return r.json()}
+function renderForecast(f){const box=document.createElement('div');if(!f){box.textContent='Chưa có dự báo được lưu.';return box}box.append(el('div',f.symbol+' · xác suất giá tăng','muted'),el('div',(Number(f.prob_up)*100).toFixed(1)+'%','prob'),el('p','Giá gốc: '+f.base_close+' · '+fmt(f.base_at)),el('p','Mốc đích: '+fmt(f.target_at)),el('p',f.label==null?'Kết quả: đang chờ giá đích':('Kết quả đã chấm: '+(f.label?'tăng':'không tăng')+' · giá '+f.target_close)));return box}
+function table(rows){if(!rows.length)return el('p','Chưa có dữ liệu đã lưu.','muted');const t=document.createElement('table'),head=document.createElement('tr');['Giờ gốc','Xác suất tăng','Kết quả','Giá đích'].forEach(x=>head.append(el('th',x)));t.append(head);rows.forEach(f=>{const tr=document.createElement('tr');[fmt(f.base_at),(Number(f.prob_up)*100).toFixed(1)+'%',f.label==null?'Đang chờ':(f.label?'Tăng':'Không tăng'),f.target_close||'—'].forEach(x=>tr.append(el('td',x)));t.append(tr)});return t}
+function marketTable(rows){if(!rows.length)return el('p','Chưa có lần kiểm tra giá live được lưu.','muted');const t=document.createElement('table'),head=document.createElement('tr');['Kỳ gốc','Trạng thái','Nến đóng gần nhất','Giờ nhận mới nhất','Giờ nhận nến kỳ','Tuổi nến gần nhất','REST'].forEach(x=>head.append(el('th',x)));t.append(head);rows.forEach(r=>{const tr=document.createElement('tr');const state={ok:'Đủ đúng nến kỳ này',missing_expected_candle:'Thiếu đúng nến kỳ này',error:'Lỗi lấy giá'}[r.status]||r.status;[fmt(r.base_at),state,fmt(r.latest_closed_at),fmt(r.latest_observed_at),fmt(r.base_candle_observed_at),r.candle_age_seconds==null?'—':Math.round(r.candle_age_seconds)+' giây',r.request_latency_seconds==null?'—':Number(r.request_latency_seconds).toFixed(3)+' giây'].forEach(x=>tr.append(el('td',x)));t.append(tr)});return t}
+async function load(){try{const [latest,history,news,sources,checks]=await Promise.all([get('/api/forecasts/latest'),get('/api/forecasts/history?limit=50'),get('/api/news?limit=30'),get('/api/sources/health'),get('/api/market/checks?limit=50')]);document.querySelector('#latest').replaceChildren(renderForecast(latest.items[0]));document.querySelector('#rows').replaceChildren(table(history.items));document.querySelector('#market-checks').replaceChildren(marketTable(checks.items));const nb=document.querySelector('#news');nb.replaceChildren();if(!news.items.length)nb.append(el('p','Chưa có bài báo nào được lưu.','muted'));news.items.forEach(a=>{const group=a.source_group==='politics'?'Chính trị':'Kinh tế';const relevance=a.relevant===1?'Liên quan':a.review_required?'Cần xem lại':a.relevant===0?'Đã lưu · không liên quan':'Đang chờ phân loại';const d=el('div','', 'item');d.append(el('strong',group+' · '+a.title),el('p',relevance+' · đăng '+fmt(a.published_at)+' · nhận '+fmt(a.received_at)+' · '+(a.processed_at?'phân loại '+fmt(a.processed_at):'chưa phân loại'),'muted'));const link=el('a','Mở bài gốc');link.href=a.url;link.target='_blank';link.rel='noopener noreferrer';d.append(link);nb.append(d)});const sb=document.querySelector('#sources');sb.replaceChildren();sources.sources.forEach(s=>{const state={active_with_items:'Có bài mới',active_no_new_items:'Đang hoạt động · không có bài mới',stale:'Dữ liệu cũ',error:'Lỗi lần kiểm tra gần nhất'}[s.status]||'Chưa có lần kiểm tra';const d=el('p',s.source_id+' · '+state+(s.last_success_at?' · '+fmt(s.last_success_at):''),s.status==='error'||s.status==='stale'?'error':'status');sb.append(d)});document.querySelector('#updated').textContent='Dữ liệu API · cập nhật lúc '+new Date().toLocaleString('vi-VN');}catch(e){document.querySelector('#updated').textContent='API chưa sẵn sàng · '+e.message;document.querySelector('#updated').className='error'}}
+document.querySelectorAll('button[data-view]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('button[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==b.dataset.view)}));load();setInterval(load,60000);
+</script>
+</body></html>

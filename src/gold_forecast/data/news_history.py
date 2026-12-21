@@ -44,7 +44,7 @@ def read_events(path: Path) -> tuple[RecordedEvent, ...]:
                         or urlsplit(url).scheme not in {"http", "https"} or not urlsplit(url).hostname):
                     raise ValueError("invalid event group, URL, version, timing or relevance")
                 item = NewsItem(row.get("source_id") or row["source"], item_id, version, group,
-                                url, row["title"], row["summary"], published, received)
+                                url, row["title"], row["summary"], published, received, timing)
                 entry = RecordedEvent(item, row["event_type"], relevant == "true", row["summary"],
                                       processed, timing)
                 old = result.setdefault((item.source_id, item_id, version), entry)

@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -20,6 +21,15 @@ CREATE TABLE IF NOT EXISTS candles (
     close TEXT NOT NULL, volume TEXT NOT NULL, source TEXT NOT NULL,
     PRIMARY KEY (symbol, closed_at)
 );
+CREATE TABLE IF NOT EXISTS market_data_checks (
+    check_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL, base_at TEXT NOT NULL, checked_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'missing_expected_candle', 'error')),
+    request_latency_seconds REAL, latest_closed_at TEXT, latest_observed_at TEXT,
+    candle_age_seconds REAL, base_candle_observed_at TEXT, error TEXT
+);
+CREATE INDEX IF NOT EXISTS market_data_checks_recent
+    ON market_data_checks (symbol, checked_at DESC);
 CREATE TABLE IF NOT EXISTS forecasts (
     forecast_id TEXT PRIMARY KEY NOT NULL,
     symbol TEXT NOT NULL, base_at TEXT NOT NULL, target_at TEXT NOT NULL,
@@ -42,6 +52,10 @@ CREATE TABLE IF NOT EXISTS news_items (
     category TEXT CHECK (category IN ('economy', 'politics')),
     event_type TEXT, relevant INTEGER CHECK (relevant IN (0, 1)),
     summary TEXT, classifier_version TEXT,
+    timing TEXT NOT NULL DEFAULT 'observed'
+        CHECK (timing IN ('observed', 'simulated', 'fixture', 'legacy_unknown')),
+    review_required INTEGER NOT NULL DEFAULT 0 CHECK (review_required IN (0, 1)),
+    review_reason TEXT, review_marked_at TEXT,
     PRIMARY KEY (source_id, item_id, version),
     UNIQUE (url, version)
 );
@@ -51,6 +65,10 @@ CREATE TABLE IF NOT EXISTS news_source_checks (
     source_group TEXT NOT NULL CHECK (source_group IN ('economy', 'politics')),
     status TEXT NOT NULL CHECK (status IN ('ok', 'error')),
     item_count INTEGER NOT NULL, skipped_count INTEGER NOT NULL, error TEXT,
+    status_code INTEGER CHECK (status_code IS NULL OR status_code BETWEEN 100 AND 599),
+    inserted_count INTEGER NOT NULL DEFAULT 0,
+    timing TEXT NOT NULL DEFAULT 'observed'
+        CHECK (timing IN ('observed', 'simulated', 'fixture', 'legacy_unknown')),
     PRIMARY KEY (source_id, checked_at)
 );
 CREATE TABLE IF NOT EXISTS digests (
@@ -76,7 +94,8 @@ CREATE TABLE IF NOT EXISTS outbox (
     payload TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'sending', 'sent', 'uncertain', 'expired', 'failed')),
-    expires_at TEXT, last_attempt_at TEXT, next_attempt_at TEXT, message_id TEXT,
+    expires_at TEXT, created_at TEXT, last_attempt_at TEXT, next_attempt_at TEXT,
+    sent_at TEXT, message_id TEXT,
     UNIQUE (kind, content_id, destination)
 );
 """
@@ -125,6 +144,11 @@ class NewsItem:
     excerpt: str
     published_at: datetime
     received_at: datetime
+    timing: Literal["observed", "simulated", "fixture"] = "observed"
+
+    def __post_init__(self) -> None:
+        if self.timing not in {"observed", "simulated", "fixture"}:
+            raise ValueError("invalid news item timing provenance")
 
 
 @dataclass(frozen=True)
@@ -135,6 +159,24 @@ class Delivery:
 
 def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True)
+
+
+def _sanitize_source_error(error: str | None) -> str | None:
+    if error is None:
+        return None
+    value = " ".join(str(error).split())
+    value = re.sub(
+        r"(?i)\b(authorization|api[_-]?key|token|secret|password)(\s*[:=]\s*)\S+",
+        r"\1\2[redacted]", value,
+    )
+    value = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [redacted]", value)
+    value = re.sub(
+        r"(?i)([?&](?:api[_-]?key|token|secret|password)=)[^&#\s]*",
+        r"\1[redacted]", value,
+    )
+    value = re.sub(r"[\x00-\x1f\x7f]", " ", value)
+    value = " ".join(value.split())[:240]
+    return value or None
 
 
 class Storage:
@@ -148,6 +190,7 @@ class Storage:
         try:
             self._db.execute("PRAGMA foreign_keys = ON")
             self._db.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA + "\nCOMMIT;")
+            self._migrate_news_trace_schema()
         except BaseException:
             self._db.close()
             raise
@@ -161,6 +204,61 @@ class Storage:
     def close(self) -> None:
         """Close this storage connection when it is managed outside a with block."""
         self._db.close()
+
+    def _migrate_news_trace_schema(self) -> None:
+        """Add provenance columns to databases created before T045."""
+        with self._transaction():
+            news_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(news_items)")
+            }
+            if "timing" not in news_columns:
+                self._db.execute(
+                    """ALTER TABLE news_items ADD COLUMN timing TEXT NOT NULL
+                       DEFAULT 'legacy_unknown'
+                       CHECK (timing IN ('observed', 'simulated', 'fixture', 'legacy_unknown'))"""
+                )
+            if "review_required" not in news_columns:
+                self._db.execute(
+                    "ALTER TABLE news_items ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0"
+                )
+            if "review_reason" not in news_columns:
+                self._db.execute("ALTER TABLE news_items ADD COLUMN review_reason TEXT")
+            if "review_marked_at" not in news_columns:
+                self._db.execute("ALTER TABLE news_items ADD COLUMN review_marked_at TEXT")
+            self._db.execute(
+                """UPDATE news_items SET timing = 'simulated'
+                   WHERE timing = 'legacy_unknown' AND classifier_version = 'simulated'"""
+            )
+            self._db.execute(
+                """UPDATE news_items SET timing = 'fixture'
+                   WHERE timing = 'legacy_unknown' AND classifier_version = 'fixture'"""
+            )
+
+            check_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(news_source_checks)")
+            }
+            if "status_code" not in check_columns:
+                self._db.execute(
+                    """ALTER TABLE news_source_checks ADD COLUMN status_code INTEGER
+                       CHECK (status_code IS NULL OR status_code BETWEEN 100 AND 599)"""
+                )
+            if "inserted_count" not in check_columns:
+                self._db.execute(
+                    "ALTER TABLE news_source_checks ADD COLUMN inserted_count INTEGER NOT NULL DEFAULT 0"
+                )
+            if "timing" not in check_columns:
+                self._db.execute(
+                    """ALTER TABLE news_source_checks ADD COLUMN timing TEXT NOT NULL
+                       DEFAULT 'legacy_unknown'
+                       CHECK (timing IN ('observed', 'simulated', 'fixture', 'legacy_unknown'))"""
+                )
+            outbox_columns = {
+                row["name"] for row in self._db.execute("PRAGMA table_info(outbox)")
+            }
+            if "sent_at" not in outbox_columns:
+                self._db.execute("ALTER TABLE outbox ADD COLUMN sent_at TEXT")
+            if "created_at" not in outbox_columns:
+                self._db.execute("ALTER TABLE outbox ADD COLUMN created_at TEXT")
 
     @contextmanager
     def _transaction(self) -> Iterator[None]:
@@ -201,6 +299,62 @@ class Storage:
             row["source"],
         ) for row in rows)
 
+    def record_market_check(
+        self, symbol: str, base_at: datetime, checked_at: datetime, *,
+        status: Literal['ok', 'missing_expected_candle', 'error'],
+        request_latency_seconds: float | None = None,
+        latest_closed_at: datetime | None = None,
+        latest_observed_at: datetime | None = None,
+        candle_age_seconds: float | None = None,
+        base_candle_observed_at: datetime | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Persist one live REST attempt and whether it returned the exact forecast candle."""
+        with self._transaction():
+            self._db.execute(
+                """INSERT INTO market_data_checks
+                   (symbol, base_at, checked_at, status, request_latency_seconds,
+                    latest_closed_at, latest_observed_at, candle_age_seconds,
+                    base_candle_observed_at, error)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (symbol, utc_text(base_at), utc_text(checked_at), status,
+                 request_latency_seconds,
+                 utc_text(latest_closed_at) if latest_closed_at else None,
+                 utc_text(latest_observed_at) if latest_observed_at else None,
+                 candle_age_seconds,
+                 utc_text(base_candle_observed_at) if base_candle_observed_at else None,
+                 _sanitize_source_error(error)),
+            )
+
+    def market_data_checks(self, symbol: str, limit: int = 50) -> list[sqlite3.Row]:
+        if not 1 <= limit <= 100:
+            raise ValueError("market check limit must be between 1 and 100")
+        return self._db.execute(
+            """SELECT * FROM market_data_checks WHERE symbol = ?
+               ORDER BY checked_at DESC, check_id DESC LIMIT ?""", (symbol, limit),
+        ).fetchall()
+
+    def latest_saved_articles(self, cutoff: datetime, *, limit_per_group: int = 1
+                              ) -> tuple[sqlite3.Row, ...]:
+        """Return latest saved observed articles for display fallback, including pending ones.
+
+        These rows are display context only and must not be fed back into forecast features.
+        """
+        stamp = utc_text(cutoff)
+        rows = []
+        for group in ("economy", "politics"):
+            rows.extend(self._db.execute(
+                """SELECT source_id, item_id, version, source_group, category, relevant,
+                          title, excerpt, summary, url, published_at, received_at, processed_at
+                   FROM news_items
+                   WHERE source_group = ? AND timing = 'observed'
+                     AND published_at <= ?
+                     AND received_at <= ? AND (processed_at IS NULL OR processed_at <= ?)
+                   ORDER BY published_at DESC, received_at DESC LIMIT ?""",
+                (group, stamp, stamp, stamp, limit_per_group),
+            ).fetchall())
+        return tuple(rows)
+
     def save_forecast(
         self, forecast: Forecast, delivery: Delivery | None = None, *,
         news_cutoff_at: datetime | None = None,
@@ -235,7 +389,7 @@ class Storage:
                     raise ValueError("forecast_id already identifies a different forecast")
                 return False
             if delivery is not None:
-                self._enqueue("forecast", forecast.forecast_id, delivery, deadline)
+                self._enqueue("forecast", forecast.forecast_id, delivery, deadline, generated_at)
         return True
 
     def has_forecast(self, symbol: str, base_at: datetime) -> bool:
@@ -283,9 +437,18 @@ class Storage:
     def record_news_poll(
         self, source_id: str, source_group: str, checked_at: datetime,
         items: Iterable[NewsItem] = (), *, skipped_count: int = 0, error: str | None = None,
+        status_code: int | None = None,
+        timing: Literal["observed", "simulated", "fixture"] = "observed",
     ) -> int:
         articles = tuple(items)
-        if error is not None and articles:
+        safe_error = _sanitize_source_error(error)
+        if status_code is not None and not 100 <= status_code <= 599:
+            raise ValueError("source HTTP status code must be between 100 and 599")
+        if timing not in {"observed", "simulated", "fixture"}:
+            raise ValueError("invalid source check timing")
+        if skipped_count < 0:
+            raise ValueError("skipped_count cannot be negative")
+        if safe_error is not None and articles:
             raise ValueError("a failed poll cannot include articles")
         if any(
             item.source_id != source_id or item.source_group != source_group
@@ -295,23 +458,31 @@ class Storage:
         with self._transaction():
             written = self._db.execute(
                 """INSERT INTO news_source_checks
-                   (source_id, checked_at, source_group, status, item_count, skipped_count, error)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   (source_id, checked_at, source_group, status, item_count, skipped_count,
+                    error, status_code, inserted_count, timing)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                    ON CONFLICT (source_id, checked_at) DO NOTHING""",
                 (source_id, utc_text(checked_at), source_group,
-                 "error" if error is not None else "ok", len(articles), skipped_count, error),
+                 "error" if safe_error is not None else "ok", len(articles), skipped_count,
+                 safe_error, status_code, timing),
             ).rowcount
             if not written:
                 return 0
-            return self._db.executemany(
+            inserted = self._db.executemany(
                 """INSERT INTO news_items
                    (source_id, item_id, version, source_group, url, title, excerpt,
-                    published_at, received_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
+                    published_at, received_at, timing)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
                 ((item.source_id, item.item_id, item.version, item.source_group,
                   item.url, item.title, item.excerpt, utc_text(item.published_at),
-                  utc_text(item.received_at)) for item in articles),
+                  utc_text(item.received_at), item.timing) for item in articles),
             ).rowcount
+            self._db.execute(
+                """UPDATE news_source_checks SET inserted_count = ?
+                   WHERE source_id = ? AND checked_at = ?""",
+                (inserted, source_id, utc_text(checked_at)),
+            )
+            return inserted
 
     def pending_news(self, as_of: datetime, limit: int) -> list[sqlite3.Row]:
         stamp = utc_text(as_of)
@@ -330,12 +501,13 @@ class Storage:
             """INSERT INTO news_items (
                    source_id, item_id, version, source_group, url, title, excerpt,
                    published_at, received_at, processed_at, category, event_type,
-                   relevant, summary, classifier_version
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   relevant, summary, classifier_version, timing
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT DO NOTHING""",
             (item.source_id, item.item_id, item.version, item.source_group, item.url,
              item.title, item.excerpt, utc_text(item.published_at), utc_text(item.received_at),
-             utc_text(processed_at), category, event_type, int(relevant), summary, classifier_version),
+             utc_text(processed_at), category, event_type, int(relevant), summary,
+             classifier_version, item.timing),
         )
 
     def classify_news(
@@ -347,11 +519,24 @@ class Storage:
         return bool(self._db.execute(
             """UPDATE news_items
                SET category = ?, event_type = ?, relevant = ?, summary = ?,
-                   processed_at = ?, classifier_version = ?
+                   processed_at = ?, classifier_version = ?, review_required = 0,
+                   review_reason = NULL, review_marked_at = NULL
                WHERE source_id = ? AND item_id = ? AND version = ?
                  AND processed_at IS NULL AND published_at <= ? AND received_at <= ?""",
             (category, event_type, int(relevant), summary, stamp, classifier_version,
              source_id, item_id, version, stamp, stamp),
+        ).rowcount)
+
+    def mark_news_for_review(
+        self, source_id: str, item_id: str, version: str, *, reason: str,
+        marked_at: datetime,
+    ) -> bool:
+        """Keep failed classifications pending and expose a sanitized review marker."""
+        return bool(self._db.execute(
+            """UPDATE news_items SET review_required = 1, review_reason = ?,
+                   review_marked_at = ?
+               WHERE source_id = ? AND item_id = ? AND version = ? AND processed_at IS NULL""",
+            (_sanitize_source_error(reason), utc_text(marked_at), source_id, item_id, version),
         ).rowcount)
 
     def eligible_news(self, cutoff: datetime, *, since: datetime | None = None) -> list[sqlite3.Row]:
@@ -382,14 +567,105 @@ class Storage:
 
     def latest_news_checks(self, cutoff: datetime) -> list[sqlite3.Row]:
         return self._db.execute(
-            """SELECT s.* FROM news_source_checks s
+            """SELECT s.*,
+                      (SELECT max(ok.checked_at) FROM news_source_checks ok
+                       WHERE ok.source_id = s.source_id AND ok.status = 'ok'
+                         AND ok.checked_at <= ?) AS last_success_at
+               FROM news_source_checks s
                JOIN (
                    SELECT source_id, max(checked_at) AS checked_at
                    FROM news_source_checks WHERE checked_at <= ? GROUP BY source_id
                ) latest USING (source_id, checked_at)
                ORDER BY source_id""",
-            (utc_text(cutoff),),
+            (utc_text(cutoff), utc_text(cutoff)),
         ).fetchall()
+
+    def news_freshness(self, cutoff: datetime, *, poll_interval_seconds: int = 300,
+                       stale_after_seconds: int = 900) -> list[dict]:
+        """Return source status and observed timing metrics without inventing timestamps."""
+        if poll_interval_seconds <= 0 or stale_after_seconds <= 0:
+            raise ValueError("freshness intervals must be positive")
+        cutoff = as_utc(cutoff)
+        checks = self.latest_news_checks(cutoff)
+        result = []
+        for check in checks:
+            checked_at = as_utc(check["checked_at"])
+            success_at = as_utc(check["last_success_at"]) if check["last_success_at"] else None
+            age_seconds = max(0, int((cutoff - success_at).total_seconds())) if success_at else None
+            if check["status"] != "ok":
+                status = "error"
+            elif age_seconds is None or age_seconds > stale_after_seconds:
+                status = "stale"
+            elif check["item_count"] == 0:
+                status = "active_no_new_items"
+            else:
+                status = "active_with_items"
+            rows = self._db.execute(
+                """SELECT published_at, received_at, processed_at FROM news_items
+                   WHERE source_id = ? AND timing = 'observed' AND received_at <= ?
+                   ORDER BY received_at DESC LIMIT 500""",
+                (check["source_id"], utc_text(cutoff)),
+            ).fetchall()
+            lags = [(as_utc(row["received_at"]) - as_utc(row["published_at"])).total_seconds()
+                    for row in rows]
+            process_lags = [(as_utc(row["processed_at"]) - as_utc(row["received_at"])).total_seconds()
+                            for row in rows if row["processed_at"]]
+            result.append({
+                "source_id": check["source_id"], "group": check["source_group"],
+                "status": status, "last_check_at": utc_text(checked_at),
+                "last_success_at": utc_text(success_at) if success_at else None,
+                "last_success_age_seconds": age_seconds,
+                "latest_observed_article_age_seconds": (
+                    max(0, int((cutoff - as_utc(rows[0]["published_at"])).total_seconds()))
+                    if rows else None
+                ),
+                "missed_cycles_since_success": (max(0, age_seconds // poll_interval_seconds - 1)
+                                                  if age_seconds is not None else None),
+                "success_rate_24h": self._source_success_rate(check["source_id"], cutoff),
+                "publish_to_receive_seconds_avg": (sum(lags) / len(lags) if lags else None),
+                "receive_to_process_seconds_avg": (sum(process_lags) / len(process_lags)
+                                                     if process_lags else None),
+                "timing_basis": "observed" if lags else "no_verified_article_timing",
+            })
+        return result
+
+    def _source_success_rate(self, source_id: str, cutoff: datetime) -> float | None:
+        since = utc_text(cutoff - timedelta(hours=24))
+        rows = self._db.execute(
+            "SELECT status FROM news_source_checks WHERE source_id = ? AND timing = 'observed' AND checked_at >= ? AND checked_at <= ?",
+            (source_id, since, utc_text(cutoff)),
+        ).fetchall()
+        if not rows:
+            return None
+        return sum(row["status"] == "ok" for row in rows) / len(rows)
+
+    def observed_timing_metrics(self, cutoff: datetime) -> dict:
+        """Aggregate only rows whose receipt/process/send timestamps were observed."""
+        cutoff_text = utc_text(cutoff)
+        news = self._db.execute(
+            """SELECT published_at, received_at, processed_at FROM news_items
+               WHERE timing = 'observed' AND received_at <= ?""", (cutoff_text,),
+        ).fetchall()
+        delivered = self._db.execute(
+            """SELECT created_at, sent_at FROM outbox WHERE status = 'sent'
+               AND created_at IS NOT NULL AND sent_at IS NOT NULL AND sent_at <= ?""",
+            (cutoff_text,),
+        ).fetchall()
+        pub_receive = [(as_utc(row["received_at"]) - as_utc(row["published_at"])).total_seconds()
+                       for row in news]
+        receive_process = [(as_utc(row["processed_at"]) - as_utc(row["received_at"])).total_seconds()
+                           for row in news if row["processed_at"]]
+        queue_send = [(as_utc(row["sent_at"]) - as_utc(row["created_at"])).total_seconds()
+                      for row in delivered]
+        average = lambda values: sum(values) / len(values) if values else None
+        return {
+            "basis": "observed_only",
+            "news_rows": len(news), "classified_rows": len(receive_process),
+            "sent_rows": len(delivered),
+            "publish_to_receive_seconds_avg": average(pub_receive),
+            "receive_to_process_seconds_avg": average(receive_process),
+            "queued_to_confirmed_send_seconds_avg": average(queue_send),
+        }
 
     def save_digest(
         self, hour_at: datetime, cutoff_at: datetime, body: str,
@@ -422,7 +698,7 @@ class Storage:
                 (key, cutoff, body, _json(articles)),
             ).rowcount
             if written and delivery is not None:
-                self._enqueue("digest", key, delivery)
+                self._enqueue("digest", key, delivery, created_at=cutoff_at)
         return bool(written)
 
     def has_digest(self, hour_at: datetime) -> bool:
@@ -465,7 +741,7 @@ class Storage:
                 (day, utc_text(cutoff_at), body, _json(metrics)),
             ).rowcount
             if written and delivery is not None:
-                self._enqueue("review", day, delivery)
+                self._enqueue("review", day, delivery, created_at=cutoff_at)
         return bool(written)
 
     def register_model(
@@ -497,11 +773,13 @@ class Storage:
 
     def _enqueue(
         self, kind: str, content_id: str, delivery: Delivery, expires_at: str | None = None,
+        created_at: datetime | None = None,
     ) -> None:
         self._db.execute(
-            """INSERT INTO outbox (kind, content_id, destination, payload, expires_at)
-               VALUES (?, ?, ?, ?, ?) ON CONFLICT (kind, content_id, destination) DO NOTHING""",
-            (kind, content_id, delivery.destination, delivery.payload, expires_at),
+            """INSERT INTO outbox (kind, content_id, destination, payload, expires_at, created_at)
+               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (kind, content_id, destination) DO NOTHING""",
+            (kind, content_id, delivery.destination, delivery.payload, expires_at,
+             utc_text(created_at) if created_at else None),
         )
 
     def claim_delivery(self, now: datetime, *, destination: str | None = None) -> sqlite3.Row | None:
@@ -527,6 +805,7 @@ class Storage:
     def finish_delivery(
         self, delivery_id: int, status: Literal["sent", "uncertain", "failed", "pending", "expired"], *,
         message_id: str | None = None, retry_at: datetime | None = None,
+        sent_at: datetime | None = None,
     ) -> bool:
         if status not in {"sent", "uncertain", "failed", "pending", "expired"}:
             raise ValueError("invalid delivery completion status")
@@ -535,9 +814,10 @@ class Storage:
         if status == "sent" and not message_id:
             raise ValueError("sent deliveries need a confirmed message ID")
         return bool(self._db.execute(
-            """UPDATE outbox SET status = ?, message_id = ?, next_attempt_at = ?
+            """UPDATE outbox SET status = ?, message_id = ?, next_attempt_at = ?, sent_at = ?
                WHERE id = ? AND status = 'sending'""",
-            (status, message_id, utc_text(retry_at) if retry_at else None, delivery_id),
+            (status, message_id, utc_text(retry_at) if retry_at else None,
+             utc_text(sent_at) if sent_at else None, delivery_id),
         ).rowcount)
 
     def recover_interrupted_deliveries(self, *, destination: str | None = None) -> int:

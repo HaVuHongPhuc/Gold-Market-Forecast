@@ -115,6 +115,7 @@ class OpenAIResponsesClient:
 
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
 class ChatCompletionsClient:
@@ -188,11 +189,13 @@ class ChatCompletionsClient:
 
 
 def create_llm(client: httpx.Client, provider: str, api_key: str, model: str) -> StructuredLLM:
-    """Build the configured provider: groq (default) or openai."""
+    """Build the configured Groq, OpenAI, or Gemini structured-output client."""
     if provider == "groq":
         return ChatCompletionsClient(client, api_key, model)
     if provider == "openai":
         return OpenAIResponsesClient(client, api_key, model)
+    if provider == "gemini":
+        return ChatCompletionsClient(client, api_key, model, GEMINI_BASE_URL)
     raise ValueError(f"unsupported language model provider: {provider}")
 
 

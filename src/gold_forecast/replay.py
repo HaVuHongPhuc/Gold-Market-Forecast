@@ -83,7 +83,8 @@ def run_replay(storage: Storage, settings: Settings, candles_path: Path, events_
             healthy = source_healthy(group, cutoff)
             for source_id in source_ids:
                 storage.record_news_poll(source_id, group, cutoff,
-                                         error=None if healthy else "simulated source outage")
+                                             error=None if healthy else "simulated source outage",
+                                             timing="simulated")
         reconcile_forecasts(storage, cutoff)
 
     while start_slot < end + HORIZON:

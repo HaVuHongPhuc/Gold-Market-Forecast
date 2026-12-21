@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng Gold-Market-Forecast
 
-Tài liệu dành cho thành viên vừa clone repo. Nội dung gồm cách cài đặt, nơi đặt Groq API key và Discord webhook, các lệnh thường dùng, chỗ sửa khi muốn đổi hành vi hệ thống và cách xử lý lỗi hay gặp. Chi tiết kỹ thuật và kết quả từng giai đoạn nằm trong [README.md](README.md), [đặc tả](specs/001-gold-price-forecast/spec.md), [kế hoạch](specs/001-gold-price-forecast/plan.md) và [danh sách công việc](specs/001-gold-price-forecast/tasks.md).
+Tài liệu dành cho thành viên vừa clone repo. Nội dung gồm cách cài đặt, chọn nhà cung cấp AI, nhập API key và Discord webhook, các lệnh thường dùng, chỗ sửa khi muốn đổi hành vi hệ thống và cách xử lý lỗi hay gặp. Chi tiết kỹ thuật và kết quả từng giai đoạn nằm trong [README.md](README.md), [đặc tả](specs/001-gold-price-forecast/spec.md), [kế hoạch](specs/001-gold-price-forecast/plan.md) và [danh sách công việc](specs/001-gold-price-forecast/tasks.md).
 
 ## 1. Hệ thống làm gì
 
@@ -8,7 +8,8 @@ Tài liệu dành cho thành viên vừa clone repo. Nội dung gồm cách cài
 
 - **Mỗi 5 phút**, chương trình lấy giá PAXG/USDT từ Binance Spot, ghép với tin kinh tế và chính trị, rồi dùng mô hình LightGBM tính xác suất giá tăng sau 15 phút. Kết quả được gửi lên Discord.
 - **Mỗi giờ**, chương trình gửi một bản tin ngắn gồm các tin liên quan đến vàng, mỗi ý kèm giờ đăng và link bài gốc.
-- **Groq** (mô hình ngôn ngữ) chỉ dùng để phân loại và tóm tắt tin. Con số xác suất do LightGBM tính.
+- **Gemini, Groq hoặc OpenAI** (mô hình ngôn ngữ) có thể được chọn để phân loại và tóm tắt tin. Con số xác suất do LightGBM tính.
+- Tin dự báo Discord có xác suất, phiên bản mô hình, căn cứ, tín hiệu và gợi ý tham khảo chung để theo dõi/chờ xác nhận. Bản tin giờ ghi giờ đăng, nhận và phân loại xong theo múi giờ nêu trong tin.
 - Mọi dự báo, kết quả, tin và trạng thái gửi được lưu trong SQLite.
 
 | Agent | File | Vai trò |
@@ -20,8 +21,8 @@ Tài liệu dành cho thành viên vừa clone repo. Nội dung gồm cách cài
 ## 2. Cần chuẩn bị
 
 - Windows 10 hoặc 11, PowerShell và Git.
-- **Groq API key** để phân loại tin. Xem [mục 4](#4-lấy-groq-api-key-và-discord-webhook).
-- **Discord webhook** của kênh test nếu muốn gửi tin lên Discord.
+- **API key của một nhà cung cấp LLM được hỗ trợ** (Gemini, Groq hoặc OpenAI) để phân loại tin.
+- **Discord webhook** của kênh bạn muốn nhận tin.
 - Không cần cài Python trước. Công cụ `uv` sẽ tự tải Python 3.14.
 
 ## 3. Cài đặt lần đầu
@@ -51,13 +52,17 @@ uv pip sync --python .venv\Scripts\python.exe requirements.lock
 
 Tất cả kiểm thử phải đạt (49 ca tại ngày 03/12/2026). Thư mục `.venv` không được đưa lên git, nên mỗi máy tự tạo một lần. Trong VS Code, chọn interpreter `.venv\Scripts\python.exe` để chạy notebook và kiểm thử.
 
-## 4. Lấy Groq API key và Discord webhook
+## 4. Lấy API key AI và Discord webhook
 
-### Groq API key
+### Chọn nhà cung cấp AI
 
-1. Đăng nhập [console.groq.com](https://console.groq.com).
-2. Vào **API Keys** → **Create API Key**, đặt tên dễ nhận ra, ví dụ `gold-forecast-<tên bạn>`.
-3. Sao chép key ngay vì trang chỉ hiện một lần.
+Chọn một nhà cung cấp rồi tạo API key trong tài khoản của nhà cung cấp đó:
+
+- [Gemini API key](https://aistudio.google.com/apikey) từ Google AI Studio.
+- [Groq API key](https://console.groq.com/keys) từ Groq Console.
+- [OpenAI API key](https://platform.openai.com/api-keys) từ OpenAI Platform.
+
+Key của các nhà cung cấp không thay thế cho nhau. Ví dụ Gemini key phải đi cùng provider Gemini; nếu gán vào Groq, hệ thống gửi nó đến endpoint Groq và yêu cầu sẽ lỗi. Khách hàng tự chạy chương trình có thể dùng key của Gemini, Groq hoặc OpenAI. Key từ nhà cung cấp khác chưa được tích hợp.
 
 Gói miễn phí giới hạn số yêu cầu mỗi phút. Khi chạm giới hạn, hệ thống báo `LLMRateLimited`, dừng lượt phân loại và làm tiếp ở lần chạy sau.
 
@@ -74,10 +79,25 @@ URL phải bắt đầu bằng `https://discord.com/api/webhooks/`. Hệ thống
 | Kênh test | `GOLD_DISCORD_TEST_WEBHOOK_URL` | `live --channel test` và các buổi thử |
 | Kênh chung `#du-bao-vang` | `GOLD_DISCORD_WEBHOOK_URL` | `live --channel common`, gửi khách hàng sau khi nhóm duyệt mô hình |
 | Kênh nội bộ `#ra-soat-mo-hinh` | `GOLD_DISCORD_REVIEW_WEBHOOK_URL` | Báo cáo sai số hằng ngày ở giai đoạn 5 |
+| Kênh Discord của khách hàng | `GOLD_DISCORD_CUSTOMER_WEBHOOK_URL` | Lệnh `customer`; webhook do người chạy tự nhập |
+
+### Chạy wizard cho khách hàng
+
+Từ thư mục gốc repo, chạy launcher:
+
+```powershell
+py main.py
+```
+
+Nếu cần chỉ rõ Python trong môi trường dự án, chạy `& .\.venv\Scripts\python.exe main.py`. Không cần thêm `customer`: launcher tự mở wizard đó khi không có đối số.
+
+Wizard hỏi provider, API key, tên model LLM và webhook. Trên Windows, key và webhook được nhập bằng `Read-Host -AsSecureString`: có thể dán nhưng ký tự không hiện trên màn hình. Chương trình chỉ giải mã tạm trong bộ nhớ để gọi API, không hash vì cần dùng secret gốc để xác thực, và không lưu vào `.env`, shell history, SQLite hay log. Mỗi key chỉ dùng với provider tương ứng. Provider hiện hỗ trợ là Gemini, Groq và OpenAI; API key của dịch vụ chưa tích hợp sẽ không hoạt động.
+
+Wizard mặc định chạy liên tục, gửi dự báo theo chu kỳ 5 phút và bản tin theo lịch; nhấn `Ctrl+C` để dừng. Trả lời `n` ở câu hỏi chạy liên tục nếu chỉ muốn một kỳ. Có thể thêm `--once` vào `py main.py --once` để bỏ prompt và chạy một kỳ. Cần repo đã cài, file model kết hợp mặc định trong `models/`, Internet và webhook Discord hợp lệ. Dùng webhook của kênh riêng/test trước; ai có webhook đều có quyền gửi vào kênh đó.
 
 ## 5. Đặt API key, webhook và cấu hình ở đâu
 
-Project **không có file cấu hình**. Mọi giá trị được đọc từ **biến môi trường** trong [config.py](src/gold_forecast/config.py). Không bao giờ ghi key hoặc webhook vào code, notebook hay file trong repo, vì ai có chúng cũng dùng được tài khoản Groq hoặc gửi tin vào kênh của nhóm.
+Project **không có file cấu hình**. Mọi giá trị được đọc từ **biến môi trường** trong [config.py](src/gold_forecast/config.py). Không bao giờ ghi key hoặc webhook vào code, notebook hay file trong repo, vì ai có chúng cũng dùng được tài khoản AI hoặc gửi tin vào kênh của nhóm.
 
 ### Cách 1 · Nhập cho từng phiên PowerShell (khuyên dùng)
 
@@ -88,7 +108,8 @@ $env:PYTHONPATH = (Resolve-Path .\src).Path
 $env:GOLD_ENABLE_RSS = "1"
 $env:GOLD_ENABLE_LLM = "1"
 $env:GOLD_ENABLE_DISCORD = "1"
-$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Groq API key" -AsSecureString)).Password
+$env:LLM_PROVIDER = "gemini"
+$env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Gemini API key" -AsSecureString)).Password
 $env:GOLD_DISCORD_TEST_WEBHOOK_URL = [System.Net.NetworkCredential]::new("", (Read-Host "Webhook kênh test" -AsSecureString)).Password
 ```
 
@@ -97,10 +118,10 @@ $env:GOLD_DISCORD_TEST_WEBHOOK_URL = [System.Net.NetworkCredential]::new("", (Re
 Chỉ dùng trên máy cá nhân. Giá trị được lưu dạng chữ thường trong biến môi trường của tài khoản Windows và có hiệu lực ở các cửa sổ PowerShell mở **sau** lệnh này.
 
 ```powershell
-[Environment]::SetEnvironmentVariable("GROQ_API_KEY", [System.Net.NetworkCredential]::new("", (Read-Host "Groq API key" -AsSecureString)).Password, "User")
+[Environment]::SetEnvironmentVariable("GEMINI_API_KEY", [System.Net.NetworkCredential]::new("", (Read-Host "Gemini API key" -AsSecureString)).Password, "User")
 ```
 
-Để xóa, chạy `[Environment]::SetEnvironmentVariable("GROQ_API_KEY", $null, "User")`. Làm tương tự với `GOLD_DISCORD_TEST_WEBHOOK_URL`.
+Để xóa, chạy `[Environment]::SetEnvironmentVariable("GEMINI_API_KEY", $null, "User")`. Làm tương tự với `GOLD_DISCORD_TEST_WEBHOOK_URL`.
 
 ### Bảng biến môi trường
 
@@ -109,10 +130,11 @@ Chỉ dùng trên máy cá nhân. Giá trị được lưu dạng chữ thườn
 | `GOLD_ENABLE_RSS` | `0` | Bật đọc RSS Fed, BLS và Hội đồng EU |
 | `GOLD_ENABLE_LLM` | `0` | Bật phân loại và tóm tắt tin bằng mô hình ngôn ngữ. Cần key của nhà cung cấp |
 | `GOLD_ENABLE_DISCORD` | `0` | Bật gửi Discord. Cần webhook của kênh được chọn |
-| `LLM_PROVIDER` | `groq` | `groq` hoặc `openai` |
-| `LLM_MODEL` | `openai/gpt-oss-20b` | Mã model của nhà cung cấp, không phải tên tùy ý. Với Groq, chọn model hỗ trợ Structured Outputs, ví dụ `openai/gpt-oss-120b` |
+| `LLM_PROVIDER` | `groq` | `groq`, `gemini` hoặc `openai`. Khi dùng Gemini, đặt thành `gemini` |
+| `LLM_MODEL` | Theo provider | Mã model thuộc provider đã chọn; mặc định Gemini là `gemini-helium`, Groq là `openai/gpt-oss-20b`, OpenAI là `gpt-6.1-terra` |
 | `GROQ_API_KEY` | trống | Khóa Groq. Bắt buộc khi `GOLD_ENABLE_LLM=1` và dùng Groq |
 | `OPENAI_API_KEY` | trống | Chỉ dùng khi `LLM_PROVIDER=openai` |
+| `GEMINI_API_KEY` | trống | Chỉ dùng khi `LLM_PROVIDER=gemini` |
 | `GOLD_DISCORD_TEST_WEBHOOK_URL` | trống | Webhook kênh test |
 | `GOLD_DISCORD_WEBHOOK_URL` | trống | Webhook kênh chung |
 | `GOLD_DISCORD_REVIEW_WEBHOOK_URL` | trống | Webhook kênh nội bộ |
@@ -134,11 +156,12 @@ Chạy từ thư mục gốc, sau khi đặt `$env:PYTHONPATH` như ở mục 5.
 | `replay` | Đối chiếu dự báo mẫu với giá thực tế | Không cần key |
 | `replay --simulate` | Phát lại một giờ dự báo với đồng hồ mô phỏng | Không cần key |
 | `collect-news` | Đọc RSS một lần và lưu vào SQLite | `GOLD_ENABLE_RSS=1` |
-| `collect-news --classify` | Đọc RSS rồi phân loại tin bằng Groq | Thêm `GOLD_ENABLE_LLM=1` và `GROQ_API_KEY` |
+| `collect-news --classify` | Đọc RSS rồi phân loại tin bằng provider đã chọn | Thêm `GOLD_ENABLE_LLM=1`, `LLM_PROVIDER` và API key tương ứng |
 | `digest` | Tạo và in bản tin của một giờ từ SQLite | Tin đã được phân loại |
 | `live --channel local` | Chạy dự báo theo lịch, in tin ra màn hình | `--model` |
 | `live --channel test` | Chạy theo lịch và gửi vào kênh test | RSS, LLM, Discord và webhook test |
 | `live --channel common` | Gửi cho khách hàng | Mô hình đã được duyệt bằng `approve-model` |
+| `customer` | Nhập secret ẩn rồi gửi tới webhook khách hàng | Provider key, webhook và file model kết hợp |
 | `train` | Huấn luyện và so sánh mô hình | Dữ liệu trong `data/processed/` |
 | `approve-model` | Duyệt mô hình kết hợp cho kênh chung | Báo cáo huấn luyện có độ phủ live đã xác minh |
 | `download-prices` | Tải lại một năm giá từ Binance Vision | Ghi đè `data/processed/paxgusdt_5m_1y.csv` |
@@ -162,7 +185,7 @@ $db = Join-Path $env:TEMP "gold-news.sqlite3"
 
 - Chạy lại `collect-news --classify` cách nhau khoảng một phút cho đến khi `classified=0` để phân loại hết bài.
 - `digest` lấy giờ hiện tại làm mốc chốt và chỉ dùng tin đăng trong 24 giờ trước đó. Bản tin rỗng (`digest=empty`) nghĩa là chưa có tin liên quan mới, không phải lỗi.
-- Bỏ `--summarize` để dùng tóm tắt đã phân loại thay vì gọi Groq thêm một lần.
+- Bỏ `--summarize` để dùng tóm tắt đã phân loại thay vì gọi provider LLM thêm một lần.
 
 ### Chạy live trên kênh test
 

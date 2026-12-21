@@ -1,11 +1,13 @@
 from datetime import timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 
+from gold_forecast.data.features import NewsContext
 from gold_forecast.delivery.discord import DiscordSender
-from gold_forecast.delivery.publisher import publish_ready
+from gold_forecast.delivery.publisher import _forecast_guidance, format_forecast, publish_ready
 from gold_forecast.replay import ReplayClock
 from gold_forecast.storage import Delivery, Forecast, Storage
 from gold_forecast.time_utils import as_utc
@@ -19,6 +21,45 @@ DEADLINE = NOW + timedelta(minutes=15)
 def queue(storage):
     forecast = Forecast("f1", "PAXGUSDT", NOW, DEADLINE, NOW, Decimal("2700"), 0.6, "m1", "f1")
     assert storage.save_forecast(forecast, Delivery(DEST, "message"))
+
+
+@pytest.mark.parametrize(
+    ("probability", "signal", "guidance"),
+    [
+        (0.6, "Nghiêng tăng", "Theo dõi kịch bản tăng"),
+        (0.4, "Nghiêng không tăng", "Theo dõi rủi ro giá không tăng"),
+        (0.5, "Trung tính", "Chưa có hướng rõ"),
+    ],
+)
+def test_forecast_message_explains_guidance_basis_and_news_times(probability, signal, guidance):
+    forecast = Forecast("f1", "PAXGUSDT", NOW, DEADLINE, NOW, Decimal("2700"),
+                        probability, "lightgbm-test-v1", "market-news-v1")
+    context = NewsContext(
+        values={"economy_count_60m": 1, "politics_count_60m": 0},
+        statuses={"economy": "recent_events", "politics": "no_new_events"},
+        events=({
+            "source_id": "fed_monetary", "category": "economy",
+            "published_at": NOW - timedelta(minutes=8),
+            "received_at": NOW - timedelta(minutes=3),
+            "processed_at": NOW - timedelta(minutes=2),
+            "summary": "Fed policy statement", "url": "https://example.test/fed",
+        },),
+    )
+    message = format_forecast(forecast, context, ZoneInfo("Asia/Ho_Chi_Minh"))
+    assert signal in message and guidance in message
+    assert "lightgbm-test-v1" in message
+    assert "đăng 28/11/2026 16:52" in message
+    assert "nhận 28/11/2026 16:57" in message
+    assert "xử lý 28/11/2026 16:58" in message
+    assert "<https://example.test/fed>" in message
+    assert "không phải lời khuyên đầu tư cá nhân" in message
+
+
+def test_forecast_guidance_does_not_issue_buy_or_sell_call():
+    assert _forecast_guidance(0.51)[0] == "Nghiêng tăng"
+    assert _forecast_guidance(0.49)[0] == "Nghiêng không tăng"
+    assert all(word not in " ".join(_forecast_guidance(0.8)).lower()
+               for word in ("mua", "bán"))
 
 
 def test_discord_success_confirms_remote_id():

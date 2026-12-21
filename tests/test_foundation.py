@@ -6,6 +6,7 @@ import pytest
 from gold_forecast.config import Settings
 from gold_forecast.data.candles import read_candles
 from gold_forecast.forecasting.evaluate import read_forecasts
+from gold_forecast.forecasting.train import dataset
 from gold_forecast.main import main
 from gold_forecast.storage import Delivery, Storage
 from gold_forecast.time_utils import as_utc
@@ -36,6 +37,8 @@ def test_live_credentials_required_only_for_enabled_integrations():
         Settings.from_env("live", {"GOLD_ENABLE_LLM": "1"})
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         Settings.from_env("live", {"GOLD_ENABLE_LLM": "1", "LLM_PROVIDER": "openai"})
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        Settings.from_env("live", {"GOLD_ENABLE_LLM": "1", "LLM_PROVIDER": "gemini"})
     with pytest.raises(ValueError, match="LLM_PROVIDER"):
         Settings.from_env("live", {"LLM_PROVIDER": "unknown"})
     with pytest.raises(ValueError, match="GOLD_DISCORD_WEBHOOK_URL"):
@@ -51,6 +54,12 @@ def test_live_credentials_required_only_for_enabled_integrations():
         "LLM_MODEL": "test-model",
     })
     assert settings.llm_enabled and settings.llm_model == "test-model"
+    settings = Settings.from_env("live", {
+        "GOLD_ENABLE_LLM": "1", "LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "fake-key-for-testing",
+    })
+    assert settings.llm_provider == "gemini"
+    assert settings.llm_model == "gemini-helium"
+    assert settings.llm_key_name == "GEMINI_API_KEY"
 
 
 def test_csv_normalizes_offsets_sorts_deduplicates_and_reports_gap(tmp_path):
@@ -105,4 +114,11 @@ def test_replay_cli_prints_synthetic_results_and_is_idempotent(tmp_path, capsys,
     assert "missing=9 " in first
     assert main(args) == 0
     assert "scored=12 pending=1 newly_scored=0" in capsys.readouterr().out
+
+
+def test_news_timing_scope_requires_news_data_and_rejects_unknown_scope():
+    with pytest.raises(ValueError, match="news_timing filters require"):
+        dataset(Path("missing-candles.csv"), None, None, news_timing="observed")
+    with pytest.raises(ValueError, match="news_timing must be"):
+        dataset(Path("missing-candles.csv"), None, None, news_timing="fictional")
 
