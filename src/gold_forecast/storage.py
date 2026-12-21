@@ -299,6 +299,14 @@ class Storage:
             row["source"],
         ) for row in rows)
 
+    def latest_candles(self, symbol: str, limit: int) -> list[sqlite3.Row]:
+        """The newest saved five-minute candles, returned oldest first."""
+        rows = self._db.execute(
+            """SELECT opened_at, open, high, low, close, volume FROM candles
+               WHERE symbol = ? ORDER BY closed_at DESC LIMIT ?""", (symbol, limit),
+        ).fetchall()
+        return rows[::-1]
+
     def record_market_check(
         self, symbol: str, base_at: datetime, checked_at: datetime, *,
         status: Literal['ok', 'missing_expected_candle', 'error'],
@@ -432,6 +440,62 @@ class Storage:
                WHERE f.symbol = ? AND (? IS NULL OR f.generated_at <= ?)
                ORDER BY f.base_at, f.forecast_id""",
             (stamp, stamp, symbol, stamp, stamp),
+        ).fetchall()
+
+    def recent_forecasts(self, *, since: datetime | None = None, limit: int = 20
+                         ) -> list[sqlite3.Row]:
+        """Newest forecasts first, with their outcome when already graded."""
+        earliest = utc_text(since) if since else None
+        return self._db.execute(
+            """SELECT f.forecast_id, f.symbol, f.base_at, f.target_at, f.generated_at,
+                      f.base_close, f.prob_up, f.model_version,
+                      o.target_close, o.label, o.scored_at
+               FROM forecasts f LEFT JOIN outcomes o USING (forecast_id)
+               WHERE (? IS NULL OR f.base_at >= ?)
+               ORDER BY f.base_at DESC LIMIT ?""",
+            (earliest, earliest, limit),
+        ).fetchall()
+
+    def forecast_evidence(self, forecast_id: str) -> dict | None:
+        """The news versions and source statuses recorded when a forecast was made."""
+        row = self._db.execute(
+            """SELECT news_cutoff_at, news_event_ids, news_source_status
+               FROM forecasts WHERE forecast_id = ?""", (forecast_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        references = json.loads(row["news_event_ids"])
+        items = []
+        for reference in references:
+            if not isinstance(reference, list) or len(reference) != 3:
+                continue
+            found = self._db.execute(
+                """SELECT source_id, source_group, category, title, summary, url,
+                          published_at, received_at, processed_at
+                   FROM news_items WHERE source_id = ? AND item_id = ? AND version = ?""",
+                reference,
+            ).fetchone()
+            if found is not None:
+                items.append(dict(found))
+        return {"news_cutoff_at": row["news_cutoff_at"],
+                "source_status": json.loads(row["news_source_status"]),
+                "items": items, "missing": len(references) - len(items)}
+
+    def news_between(self, start: datetime, end: datetime, *, limit: int = 200
+                     ) -> list[sqlite3.Row]:
+        """Relevant observed articles published in a period, latest version of each."""
+        return self._db.execute(
+            """WITH versions AS (
+                   SELECT *, row_number() OVER (
+                       PARTITION BY source_id, item_id ORDER BY received_at DESC, rowid DESC
+                   ) AS rank
+                   FROM news_items WHERE timing = 'observed' AND received_at <= ?
+               )
+               SELECT source_id, item_id, category, title, url, published_at, received_at
+               FROM versions
+               WHERE rank = 1 AND relevant = 1 AND published_at >= ? AND published_at <= ?
+               ORDER BY published_at DESC LIMIT ?""",
+            (utc_text(end), utc_text(start), utc_text(end), limit),
         ).fetchall()
 
     def record_news_poll(
