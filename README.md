@@ -267,34 +267,7 @@ Dừng từng cửa sổ bằng **Ctrl+C**. Nếu API chạy ở cổng khác, �
 
 ### Ghép dữ liệu vào giao diện
 
-Giao diện gọi các hàm dưới đây và không tự chạy mô hình hay phân loại tin.
-
-```python
-import streamlit as st
-import dashboard_data as data
-
-try:
-    forecast = data.latest_forecast()
-    news = data.news()
-except data.ApiOffline as exc:   # API tắt: báo một lần rồi dừng trang
-    st.error(str(exc))
-    st.stop()
-except data.ApiError as exc:     # riêng một endpoint lỗi
-    st.error(str(exc))
-    st.stop()
-```
-
-Muốn một endpoint lỗi không ẩn các phần khác thì bắt `ApiError` riêng cho từng lời gọi.
-
-| Hàm | Trả về | Giá trị cần hiển thị |
-| --- | --- | --- |
-| `latest_forecast()` | `dict`, hoặc `None` khi chưa có dự báo | `prob_up` từ 0 đến 1. `label` là 1 (tăng), 0 (không tăng), `None` (đang chờ). `expired=True` nghĩa là đã qua mốc đích, không hiện như dự báo hiện tại. |
-| `forecast_history(limit=100)` | Bảng, mới nhất trước | Như trên, ô trống khi thiếu. |
-| `news(limit=100)` | Bảng, mới nhất trước | `age_label` là `Mới`, `Bài cũ` (đăng quá 24 giờ) hoặc `Không rõ giờ đăng`. `relevant` là 1, 0 hoặc trống (chưa phân loại). `url` trống thì không tạo liên kết. |
-| `sources_health()` | Bảng theo nguồn | `active_with_items` (feed có bài, chưa chắc là bài mới), `active_no_new_items` (feed trống), `stale` (quá hạn kiểm tra), `error`, `not_checked`. |
-| `market_checks(limit=100)` | Bảng, mới nhất trước | `ok` (đủ nến kỳ này), `missing_expected_candle` (thiếu nến kỳ này), `error` (lỗi lấy giá). |
-
-Bảng rỗng (`.empty`) nghĩa là chưa có dữ liệu. Ô trống trong bảng là `NaN` hoặc `NaT`, và `if` coi `NaN` là đúng, nên kiểm tra bằng `pd.notna(row.url)` thay cho `if row.url`. `limit` từ 1 đến 100. Mọi giờ đã đổi sang giờ Việt Nam. Sau khi ghép, kiểm tra theo [checklist dashboard](tests/README.md#checklist-dashboard-streamlit).
+`app.py` lấy dữ liệu qua các hàm trong [dashboard_data.py](dashboard_data.py) và không tự chạy mô hình hay phân loại tin. Ý nghĩa từng giá trị và cách bắt lỗi nằm trong docstring của module. Sau khi ghép, kiểm tra theo [checklist dashboard](tests/README.md#checklist-dashboard-streamlit).
 
 ## Demo dashboard chỉ đọc
 

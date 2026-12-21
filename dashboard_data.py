@@ -1,6 +1,10 @@
 """Dữ liệu cho dashboard, chỉ đọc từ API cục bộ (serve-api). Không tính dự báo, không phân loại tin.
 
-Các bảng luôn đủ cột: trường API không trả về thành ô trống. Giờ là giờ Việt Nam, không kèm múi giờ.
+Các bảng luôn đủ cột, xếp mới nhất trước, và rỗng (.empty) khi chưa có dữ liệu. Trường API không trả về
+thành NaN hoặc NaT. `if` coi NaN là đúng, nên kiểm tra bằng pd.notna(...). Giờ là giờ Việt Nam, không kèm
+múi giờ. limit từ 1 đến 100.
+
+Mọi hàm ném ApiOffline khi API tắt hoặc bận (nên dừng trang) và ApiError khi riêng một endpoint lỗi.
 """
 import os
 
@@ -31,7 +35,11 @@ class ApiOffline(ApiError):
 
 
 def latest_forecast() -> dict | None:
-    """Dự báo mới nhất, None khi chưa có. expired=True nghĩa là không còn là dự báo cho hiện tại."""
+    """Dự báo mới nhất, None khi chưa có. Trường thiếu là None.
+
+    prob_up từ 0 đến 1. label là 1 (tăng), 0 (không tăng) hoặc None (đang chờ giá đích).
+    expired=True nghĩa là đã qua mốc đích, không hiện như dự báo hiện tại.
+    """
     table = _table("/api/forecasts/latest", _FORECAST)
     if table.empty:
         return None
@@ -41,11 +49,16 @@ def latest_forecast() -> dict | None:
 
 
 def forecast_history(limit: int = 100) -> pd.DataFrame:
+    """Các dự báo đã lưu, cùng ý nghĩa cột với latest_forecast()."""
     return _table(f"/api/forecasts/history?limit={limit}", _FORECAST)
 
 
 def news(limit: int = 100) -> pd.DataFrame:
-    """Bài báo đã lưu, thêm cột age_label: Mới, Bài cũ (đăng quá 24 giờ) hoặc Không rõ giờ đăng."""
+    """Bài báo đã lưu, thêm cột age_label: Mới, Bài cũ (đăng quá 24 giờ) hoặc Không rõ giờ đăng.
+
+    relevant là 1 (liên quan), 0 (không liên quan) hoặc trống (chưa phân loại).
+    url trống nghĩa là không có liên kết an toàn để mở.
+    """
     table = _table(f"/api/news?limit={limit}", _NEWS)
     # URL đến từ RSS nên chỉ giữ http(s).
     table["url"] = table["url"].where(table["url"].astype("string").str.match(r"https?://", na=False))
@@ -56,11 +69,19 @@ def news(limit: int = 100) -> pd.DataFrame:
 
 
 def sources_health() -> pd.DataFrame:
+    """Tình trạng từng nguồn tin, một dòng mỗi nguồn.
+
+    status: active_with_items (feed có bài, chưa chắc là bài mới), active_no_new_items (feed trống),
+    stale (quá hạn kiểm tra), error (lần kiểm tra gần nhất lỗi), not_checked (chưa kiểm tra).
+    """
     return _table("/api/sources/health", _SOURCES, key="sources")
 
 
 def market_checks(limit: int = 100) -> pd.DataFrame:
-    """Log từng lần lấy nến Binance. Chỉ lệnh live ghi log này."""
+    """Log từng lần lấy nến Binance. Chỉ lệnh live ghi log này.
+
+    status: ok (đủ nến kỳ này), missing_expected_candle (thiếu nến kỳ này), error (lỗi lấy giá).
+    """
     return _table(f"/api/market/checks?limit={limit}", _CHECKS)
 
 
