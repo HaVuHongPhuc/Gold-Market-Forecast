@@ -177,113 +177,45 @@ Kiểm thử ở bước 1 có phản hồi giả lập cho phần phân loại.
 
 Lệnh `replay` đối chiếu dự báo có sẵn trong CSV. Thêm `--simulate` để tạo dự báo mới bằng đồng hồ mô phỏng, ghi tin trong bộ gửi giả lập và đối chiếu giá đích.
 
-## Cấu trúc thư mục
-
-```text
-gold_market_forecast/
-├── README.md
-├── src/gold_forecast/
-│   ├── main.py                 # Điều phối các tác vụ định kỳ
-│   ├── api/app.py              # API GET chỉ đọc cho dashboard demo
-│   ├── replay.py               # Phát lại từ CSV với đồng hồ mô phỏng
-│   ├── live.py                 # Lịch giá, lịch tin và gửi dự báo
-│   ├── config.py               # Cấu hình nguồn, lịch chạy và kênh gửi
-│   ├── storage.py              # Lưu dự báo, kết quả, tin và trạng thái gửi
-│   ├── time_utils.py           # Chuẩn hóa thời gian UTC
-│   ├── data/
-│   │   ├── candles.py          # Lấy và chuẩn hóa nến giá vàng
-│   │   ├── binance_archive.py   # Tải và ghép lịch sử Binance Vision
-│   │   ├── features.py         # Tạo đầu vào từ các khung nến đã đóng
-│   │   ├── news_history.py      # Kiểm tra và đọc phiên bản sự kiện từ CSV
-│   │   └── news_sources.py     # Thu thập tin và lọc bài trùng
-│   ├── forecasting/
-│   │   ├── predict.py          # Tính xác suất tăng sau 15 phút
-│   │   ├── evaluate.py         # Đối chiếu dự báo và tính sai số
-│   │   └── train.py            # Huấn luyện và so sánh phiên bản mô hình
-│   ├── agents/
-│   │   ├── llm_client.py       # Gọi mô hình và trả JSON theo lược đồ
-│   │   ├── news_agent.py       # Agent phân tích và lưu sự kiện
-│   │   ├── forecast_agent.py   # Agent kết hợp đầu vào và gọi mô hình
-│   │   └── review_agent.py     # Agent rà soát sai số hằng ngày
-│   └── delivery/
-│       ├── publisher.py        # Định dạng tin và chọn kênh gửi
-│       ├── discord.py          # Tích hợp Discord webhook
-│       └── telegram.py         # Tích hợp Telegram Bot API
-├── data/README.md              # Dữ liệu mẫu, dữ liệu thô và đã xử lý
-├── dashboard_data.py            # Đọc API cho giao diện Streamlit
-├── web/index.html              # Dashboard responsive hướng Bảng D
-├── models/README.md            # Mô hình đã lưu và thông tin phiên bản
-└── tests/README.md             # Các tình huống cần kiểm thử
-```
-
 ## Các luồng chính
 
 1. **Dự báo mỗi 5 phút.** Khi nguồn trả về nến mới đã đóng, hệ thống tạo đầu vào từ các khung 5 phút, 15 phút và 1 giờ. Agent dự báo ghép giao dịch với bối cảnh kinh tế, chính trị đã có, gọi mô hình tính xác suất giá tăng sau 15 phút rồi lưu và đăng dự báo.
 2. **Tổng hợp tin mỗi giờ.** Tác vụ thu thập chuẩn bị danh sách bài mới. Agent dùng kho sự kiện đã xử lý cho dự báo để viết bản tóm tắt kèm nguồn.
 3. **Đối chiếu và rà soát.** Khi có nến ở mốc dự báo, hệ thống ghi nhận kết quả thực tế. Agent rà soát dùng số liệu này để viết báo cáo hằng ngày. Khi đủ dữ liệu, nhóm có thể huấn luyện mô hình ứng viên và kiểm tra trước khi đổi phiên bản đang chạy.
 
-## Chạy database, API và Streamlit
+## Chạy sản phẩm local
 
-`live` và `collect-news` ghi SQLite, `serve-api` đọc SQLite và trả JSON, giao diện đọc API qua [dashboard_data.py](dashboard_data.py). Mở ba cửa sổ PowerShell tại thư mục gốc và chạy khối này trong **cả ba cửa sổ** để chúng dùng chung một database.
+Sản phẩm có hai tiến trình riêng: tiến trình live lấy giá/tin, dự báo và gửi Discord; API chỉ đọc SQLite để phục vụ dashboard. Dashboard phải trỏ tới đúng tệp SQLite mà tiến trình live đang ghi.
 
-```powershell
-$env:PYTHONPATH = (Resolve-Path .\src).Path
-$env:PYTHONUTF8 = "1"
-$env:GOLD_DB_PATH = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-local.sqlite3"
-```
+### 1. Chạy live và tạo dữ liệu
 
-**Cửa sổ 1 · Database.** Hai lệnh gọi RSS và Binance công khai, không gửi Discord. Tệp SQLite được tạo tự động. Chờ dòng `forecasts=['created']`.
+Mở PowerShell tại thư mục gốc. Đặt đường dẫn dùng chung **trước khi chạy wizard** để biết chắc nơi dữ liệu được lưu. Mặc định của wizard là %LOCALAPPDATA%\gold_market_forecast\live-customer.sqlite3.
 
-Nên bật LLM trong cửa sổ này trước khi chạy, theo [cách đặt provider và API key](#4-chạy-thử-thu-thập-tin-nếu-cần). Không có LLM thì tin, nguồn và log Binance vẫn được ghi, nhưng khi nguồn vừa đăng bài trong 24 giờ, `live` chờ phân loại bài đó và không tạo dự báo.
+~~~powershell
+$customerDb = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-customer.sqlite3"
+$env:GOLD_DB_PATH = $customerDb
+py main.py
+~~~
 
-```powershell
-$env:GOLD_ENABLE_RSS = "1"
-.\.venv\Scripts\python.exe -m gold_forecast.main collect-news
-.\.venv\Scripts\python.exe -m gold_forecast.main live --channel local --model models/lightgbm-combined-market-news-v1-bf07d2b844f5.pkl
-```
+Nhập provider, API key và webhook của kênh bạn được phép dùng khi wizard hỏi. Wizard mặc định chạy liên tục; nhấn **Ctrl+C** để dừng. Nếu lệnh py chọn Python chưa cài thư viện dự án, chạy lệnh .\.venv\Scripts\python.exe main.py.
 
-**Cửa sổ 2 · API.**
+### 2. Mở API trên cùng SQLite
 
-```powershell
-.\.venv\Scripts\python.exe -m gold_forecast.main serve-api --db $env:GOLD_DB_PATH
-```
+Mở PowerShell thứ hai tại thư mục gốc. Gán cùng đường dẫn rồi chạy API:
 
-**Cửa sổ 3 · Streamlit.** Trình duyệt mở `http://localhost:8501`. Trang chỉ hiện dữ liệu API sau khi `app.py` gọi `dashboard_data`.
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install "streamlit>=1.40,<2"
-.\.venv\Scripts\python.exe -m streamlit run app.py
-```
-
-Dừng từng cửa sổ bằng **Ctrl+C**. Nếu API chạy ở cổng khác, đặt `$env:GOLD_API_URL = "http://127.0.0.1:<cổng>"` ở cửa sổ 3 trước khi mở Streamlit.
-
-| Hiện tượng | Cách xử lý |
-| --- | --- |
-| Không kết nối được API | Kiểm tra cửa sổ 2. Nếu API vẫn chạy, đóng các tab trình duyệt đang mở cổng 8765 rồi tải lại, vì API chỉ phục vụ một kết nối mỗi lúc. |
-| Mọi phần đều trống | `GOLD_DB_PATH` của cửa sổ 1 và 2 khác nhau. Đường dẫn sai tạo ra database rỗng mà không báo lỗi. |
-| Cửa sổ 1 lặp lại `forecasts=['waiting_news']`, không có dự báo mới | Có bài đăng trong 24 giờ chưa được phân loại. Bật LLM rồi chạy lại `live`. Nếu không có API key, dự báo chỉ chạy lại khi bài đó quá 24 giờ. Nếu LLM đã bật, xem dòng `news` và `classification_error` trong log. |
-| Log Binance trống | Chỉ lệnh `live` ghi log này. |
-| Tin chưa được phân loại | Phân loại cần LLM, xem [Chạy thử thu thập tin](#4-chạy-thử-thu-thập-tin-nếu-cần). |
-
-### Ghép dữ liệu vào giao diện
-
-`app.py` lấy dữ liệu qua các hàm trong [dashboard_data.py](dashboard_data.py) và không tự chạy mô hình hay phân loại tin. Ý nghĩa từng giá trị và cách bắt lỗi nằm trong docstring của module. Sau khi ghép, kiểm tra theo [checklist dashboard](tests/README.md#checklist-dashboard-streamlit).
-
-## Demo dashboard chỉ đọc
-
-Dashboard React/Vite đọc dữ liệu qua API WSGI chỉ đọc. Sau khi pull, bản React đã build nằm trong `web/dist/index.html`; chỉ cần chạy API để mở dashboard nếu chưa sửa giao diện. Backend/API mặc định bind `127.0.0.1`. Chọn đúng DB đã có dữ liệu; API không thu thập dữ liệu, không gửi Discord và không ghi dự báo.
-
-```powershell
-$env:GOLD_DB_PATH = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-local.sqlite3"
+~~~powershell
+$customerDb = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-customer.sqlite3"
 Push-Location .\src
 try {
-    & ..\.venv\Scripts\python.exe -m gold_forecast.main serve-api --host 127.0.0.1 --port 8765
+    & ..\.venv\Scripts\python.exe -m gold_forecast.main serve-api --host 127.0.0.1 --port 8765 --db $customerDb
 } finally {
     Pop-Location
 }
-```
+~~~
 
-Mở `http://127.0.0.1:8765/`. Kiểm tra API tại `http://127.0.0.1:8765/api/health`. API cung cấp `/api/forecasts/latest`, `/api/forecasts/history`, `/api/forecasts/news`, `/api/forecasts/export.csv`, `/api/status`, `/api/news`, `/api/market/candles`, `/api/market/checks` và `/api/sources/health`. Dừng bằng Ctrl+C.
+Mở địa chỉ dashboard ở cổng 8765. Kiểm tra API tại đường dẫn /api/health trên cùng cổng. Nếu chỉ muốn xem dữ liệu đã có, có thể bỏ qua bước 1; vẫn phải truyền tham số --db tới đúng file muốn xem. Không truyền DB đúng thường tạo cảm giác API rỗng vì nó đang đọc một SQLite khác.
+
+API cung cấp các đường dẫn /api/forecasts/latest, /api/forecasts/history, /api/forecasts/news, /api/forecasts/export.csv, /api/status, /api/news, /api/market/candles, /api/market/checks và /api/sources/health. API chỉ đọc để hiển thị, không tự lấy giá/tin, không tạo dự báo và không gửi Discord. Dừng API bằng **Ctrl+C**.
 
 ### Chạy React/Vite ở chế độ phát triển
 
