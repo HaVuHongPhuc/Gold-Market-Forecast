@@ -82,10 +82,9 @@ def test_missing_fields_become_blank(monkeypatch):
     assert data.news()["age_label"].tolist() == ["Không rõ giờ đăng"]
 
 
-@pytest.mark.parametrize("failure", [httpx.ConnectError("refused"), httpx.ReadTimeout("busy")])
-def test_unreachable_api_raises_offline_with_start_command(monkeypatch, failure):
+def test_unreachable_api_raises_offline_with_start_command(monkeypatch):
     def reply(*_):
-        raise failure
+        raise httpx.ConnectError("refused")
     serve(monkeypatch, reply)
     for read in (data.latest_forecast, *TABLES.values()):
         with pytest.raises(data.ApiOffline, match="serve-api"):
@@ -116,3 +115,12 @@ def test_unsafe_article_url_is_removed(monkeypatch):
     rows = [{"url": "javascript:alert(1)"}, {"url": "https://example.invalid/a"}]
     serve(monkeypatch, lambda *_: httpx.Response(200, json={"items": rows}))
     assert data.news()["url"].isna().tolist() == [True, False]
+
+
+def test_timeout_says_api_is_busy_instead_of_asking_to_start_it(monkeypatch):
+    def reply(*_):
+        raise httpx.ReadTimeout("busy")
+    serve(monkeypatch, reply)
+    with pytest.raises(data.ApiOffline, match="đang bận") as caught:
+        data.news()
+    assert "serve-api" not in str(caught.value)

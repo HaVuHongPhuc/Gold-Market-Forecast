@@ -86,6 +86,9 @@ def _fetch(path: str, key: str) -> list[dict]:
         response = httpx.get(base + path, timeout=5, trust_env=False)
         response.raise_for_status()
         rows = response.json()[key]
+    except httpx.ReadTimeout as exc:
+        raise ApiOffline(f"API tại {base} đang bận. Hãy đóng các tab trình duyệt đang mở địa chỉ này "
+                         "rồi tải lại trang.") from exc
     except (httpx.TransportError, httpx.InvalidURL) as exc:
         raise ApiOffline(f"Không kết nối được API tại {base} ({type(exc).__name__}). "
                          "Hãy chạy lệnh serve-api theo README rồi tải lại trang.") from exc

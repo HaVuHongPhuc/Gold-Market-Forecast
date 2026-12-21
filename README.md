@@ -232,7 +232,9 @@ $env:PYTHONUTF8 = "1"
 $env:GOLD_DB_PATH = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-local.sqlite3"
 ```
 
-**Cửa sổ 1 · Database.** Hai lệnh gọi RSS và Binance công khai, không gửi Discord và không cần API key. Tệp SQLite được tạo tự động. Chờ dòng `forecasts=['created']`.
+**Cửa sổ 1 · Database.** Hai lệnh gọi RSS và Binance công khai, không gửi Discord. Tệp SQLite được tạo tự động. Chờ dòng `forecasts=['created']`.
+
+Nên bật LLM trong cửa sổ này trước khi chạy, theo [cách đặt provider và API key](#4-chạy-thử-thu-thập-tin-nếu-cần). Không có LLM thì tin, nguồn và log Binance vẫn được ghi, nhưng khi nguồn vừa đăng bài trong 24 giờ, `live` chờ phân loại bài đó và không tạo dự báo.
 
 ```powershell
 $env:GOLD_ENABLE_RSS = "1"
@@ -259,6 +261,7 @@ Dừng từng cửa sổ bằng **Ctrl+C**. Nếu API chạy ở cổng khác, �
 | --- | --- |
 | Không kết nối được API | Kiểm tra cửa sổ 2. Nếu API vẫn chạy, đóng các tab trình duyệt đang mở cổng 8765 rồi tải lại, vì API chỉ phục vụ một kết nối mỗi lúc. |
 | Mọi phần đều trống | `GOLD_DB_PATH` của cửa sổ 1 và 2 khác nhau. Đường dẫn sai tạo ra database rỗng mà không báo lỗi. |
+| Cửa sổ 1 lặp lại `forecasts=['waiting_news']`, không có dự báo mới | Có bài đăng trong 24 giờ chưa được phân loại. Bật LLM rồi chạy lại `live`. Nếu không có API key, dự báo chỉ chạy lại khi bài đó quá 24 giờ. Nếu LLM đã bật, xem dòng `news` và `classification_error` trong log. |
 | Log Binance trống | Chỉ lệnh `live` ghi log này. |
 | Tin chưa được phân loại | Phân loại cần LLM, xem [Chạy thử thu thập tin](#4-chạy-thử-thu-thập-tin-nếu-cần). |
 
@@ -291,7 +294,7 @@ Muốn một endpoint lỗi không ẩn các phần khác thì bắt `ApiError` 
 | `sources_health()` | Bảng theo nguồn | `active_with_items` (feed có bài, chưa chắc là bài mới), `active_no_new_items` (feed trống), `stale` (quá hạn kiểm tra), `error`, `not_checked`. |
 | `market_checks(limit=100)` | Bảng, mới nhất trước | `ok` (đủ nến kỳ này), `missing_expected_candle` (thiếu nến kỳ này), `error` (lỗi lấy giá). |
 
-Bảng rỗng (`.empty`) nghĩa là chưa có dữ liệu. `limit` từ 1 đến 100. Mọi giờ đã đổi sang giờ Việt Nam. Sau khi ghép, kiểm tra theo [checklist dashboard](tests/README.md#checklist-dashboard-streamlit).
+Bảng rỗng (`.empty`) nghĩa là chưa có dữ liệu. Ô trống trong bảng là `NaN` hoặc `NaT`, và `if` coi `NaN` là đúng, nên kiểm tra bằng `pd.notna(row.url)` thay cho `if row.url`. `limit` từ 1 đến 100. Mọi giờ đã đổi sang giờ Việt Nam. Sau khi ghép, kiểm tra theo [checklist dashboard](tests/README.md#checklist-dashboard-streamlit).
 
 ## Demo dashboard chỉ đọc
 

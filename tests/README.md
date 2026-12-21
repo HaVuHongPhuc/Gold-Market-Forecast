@@ -89,7 +89,7 @@ Người dùng chạy `py main.py` với provider Gemini và webhook khách hàn
 
 ## Checklist dashboard Streamlit
 
-Chạy ba cửa sổ theo [README](../README.md#chạy-database-api-và-streamlit) và chờ cửa sổ 1 có `forecasts=['created']`. Kiểm tra tự động bằng `.\.venv\Scripts\python.exe -m pytest -q tests/test_dashboard_data.py`.
+Chạy ba cửa sổ theo [README](../README.md#chạy-database-api-và-streamlit) và chờ cửa sổ 1 có `forecasts=['created']`. Nếu log lặp lại `waiting_news`, bật LLM theo README. Kiểm tra tự động bằng `.\.venv\Scripts\python.exe -m pytest -q tests/test_dashboard_data.py`.
 
 ### Lớp dữ liệu
 
