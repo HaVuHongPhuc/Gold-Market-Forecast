@@ -210,6 +210,7 @@ gold_market_forecast/
 │       ├── discord.py          # Tích hợp Discord webhook
 │       └── telegram.py         # Tích hợp Telegram Bot API
 ├── data/README.md              # Dữ liệu mẫu, dữ liệu thô và đã xử lý
+├── dashboard_data.py            # Đọc API cho giao diện Streamlit
 ├── web/index.html              # Dashboard responsive hướng Bảng D
 ├── models/README.md            # Mô hình đã lưu và thông tin phiên bản
 └── tests/README.md             # Các tình huống cần kiểm thử
@@ -220,6 +221,77 @@ gold_market_forecast/
 1. **Dự báo mỗi 5 phút.** Khi nguồn trả về nến mới đã đóng, hệ thống tạo đầu vào từ các khung 5 phút, 15 phút và 1 giờ. Agent dự báo ghép giao dịch với bối cảnh kinh tế, chính trị đã có, gọi mô hình tính xác suất giá tăng sau 15 phút rồi lưu và đăng dự báo.
 2. **Tổng hợp tin mỗi giờ.** Tác vụ thu thập chuẩn bị danh sách bài mới. Agent dùng kho sự kiện đã xử lý cho dự báo để viết bản tóm tắt kèm nguồn.
 3. **Đối chiếu và rà soát.** Khi có nến ở mốc dự báo, hệ thống ghi nhận kết quả thực tế. Agent rà soát dùng số liệu này để viết báo cáo hằng ngày. Khi đủ dữ liệu, nhóm có thể huấn luyện mô hình ứng viên và kiểm tra trước khi đổi phiên bản đang chạy.
+
+## Chạy database, API và Streamlit
+
+`live` và `collect-news` ghi SQLite, `serve-api` đọc SQLite và trả JSON, giao diện đọc API qua [dashboard_data.py](dashboard_data.py). Mở ba cửa sổ PowerShell tại thư mục gốc và chạy khối này trong **cả ba cửa sổ** để chúng dùng chung một database.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path .\src).Path
+$env:PYTHONUTF8 = "1"
+$env:GOLD_DB_PATH = Join-Path $env:LOCALAPPDATA "gold_market_forecast\live-local.sqlite3"
+```
+
+**Cửa sổ 1 · Database.** Hai lệnh gọi RSS và Binance công khai, không gửi Discord và không cần API key. Tệp SQLite được tạo tự động. Chờ dòng `forecasts=['created']`.
+
+```powershell
+$env:GOLD_ENABLE_RSS = "1"
+.\.venv\Scripts\python.exe -m gold_forecast.main collect-news
+.\.venv\Scripts\python.exe -m gold_forecast.main live --channel local --model models/lightgbm-combined-market-news-v1-bf07d2b844f5.pkl
+```
+
+**Cửa sổ 2 · API.**
+
+```powershell
+.\.venv\Scripts\python.exe -m gold_forecast.main serve-api --db $env:GOLD_DB_PATH
+```
+
+**Cửa sổ 3 · Streamlit.** Trình duyệt mở `http://localhost:8501`. Trang chỉ hiện dữ liệu API sau khi `app.py` gọi `dashboard_data`.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install "streamlit>=1.40,<2"
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Dừng từng cửa sổ bằng **Ctrl+C**. Nếu API chạy ở cổng khác, đặt `$env:GOLD_API_URL = "http://127.0.0.1:<cổng>"` ở cửa sổ 3 trước khi mở Streamlit.
+
+| Hiện tượng | Cách xử lý |
+| --- | --- |
+| Không kết nối được API | Kiểm tra cửa sổ 2. Nếu API vẫn chạy, đóng các tab trình duyệt đang mở cổng 8765 rồi tải lại, vì API chỉ phục vụ một kết nối mỗi lúc. |
+| Mọi phần đều trống | `GOLD_DB_PATH` của cửa sổ 1 và 2 khác nhau. Đường dẫn sai tạo ra database rỗng mà không báo lỗi. |
+| Log Binance trống | Chỉ lệnh `live` ghi log này. |
+| Tin chưa được phân loại | Phân loại cần LLM, xem [Chạy thử thu thập tin](#4-chạy-thử-thu-thập-tin-nếu-cần). |
+
+### Ghép dữ liệu vào giao diện
+
+Giao diện gọi các hàm dưới đây và không tự chạy mô hình hay phân loại tin.
+
+```python
+import streamlit as st
+import dashboard_data as data
+
+try:
+    forecast = data.latest_forecast()
+    news = data.news()
+except data.ApiOffline as exc:   # API tắt: báo một lần rồi dừng trang
+    st.error(str(exc))
+    st.stop()
+except data.ApiError as exc:     # riêng một endpoint lỗi
+    st.error(str(exc))
+    st.stop()
+```
+
+Muốn một endpoint lỗi không ẩn các phần khác thì bắt `ApiError` riêng cho từng lời gọi.
+
+| Hàm | Trả về | Giá trị cần hiển thị |
+| --- | --- | --- |
+| `latest_forecast()` | `dict`, hoặc `None` khi chưa có dự báo | `prob_up` từ 0 đến 1. `label` là 1 (tăng), 0 (không tăng), `None` (đang chờ). `expired=True` nghĩa là đã qua mốc đích, không hiện như dự báo hiện tại. |
+| `forecast_history(limit=100)` | Bảng, mới nhất trước | Như trên, ô trống khi thiếu. |
+| `news(limit=100)` | Bảng, mới nhất trước | `age_label` là `Mới`, `Bài cũ` (đăng quá 24 giờ) hoặc `Không rõ giờ đăng`. `relevant` là 1, 0 hoặc trống (chưa phân loại). `url` trống thì không tạo liên kết. |
+| `sources_health()` | Bảng theo nguồn | `active_with_items` (feed có bài, chưa chắc là bài mới), `active_no_new_items` (feed trống), `stale` (quá hạn kiểm tra), `error`, `not_checked`. |
+| `market_checks(limit=100)` | Bảng, mới nhất trước | `ok` (đủ nến kỳ này), `missing_expected_candle` (thiếu nến kỳ này), `error` (lỗi lấy giá). |
+
+Bảng rỗng (`.empty`) nghĩa là chưa có dữ liệu. `limit` từ 1 đến 100. Mọi giờ đã đổi sang giờ Việt Nam. Sau khi ghép, kiểm tra theo [checklist dashboard](tests/README.md#checklist-dashboard-streamlit).
 
 ## Demo dashboard chỉ đọc
 

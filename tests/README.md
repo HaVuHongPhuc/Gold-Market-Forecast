@@ -86,3 +86,43 @@ Người dùng kiểm tra bảng SQLite trong notebook: cả bốn bài EU Counc
 ### T066 · Live Discord forecast · 2026-12-21
 
 Người dùng chạy `py main.py` với provider Gemini và webhook khách hàng. Log cho thấy một forecast `created` và `delivery=['sent']`; cả bốn RSS trả HTTP 200 với `inserted=0`. Đây xác nhận một tin dự báo đã được gửi, còn message ID chưa được ghi nhận. Lượt này báo `news cycle is still in progress`, vì vậy chưa xác nhận phân loại xong hoặc bản tin giờ được gửi. Lượt chạy trước từng báo `waiting_news` và `UnicodeEncodeError`; chi tiết lỗi đã được bật để chẩn đoán. Chưa có bài tin mới ở lần chạy này.
+
+## Checklist dashboard Streamlit
+
+Chạy ba cửa sổ theo [README](../README.md#chạy-database-api-và-streamlit) và chờ cửa sổ 1 có `forecasts=['created']`. Kiểm tra tự động bằng `.\.venv\Scripts\python.exe -m pytest -q tests/test_dashboard_data.py`.
+
+### Lớp dữ liệu
+
+Chạy ở cửa sổ 3, chưa cần giao diện. Đã đạt ngày 21/12/2026 với RSS và Binance thật.
+
+- [x] **Dự báo đúng.** Hai lệnh cho cùng xác suất và giá gốc. SQLite lưu giờ UTC, `latest_forecast()` trả giờ UTC+7.
+
+  ```powershell
+  .\.venv\Scripts\python.exe -m sqlite3 $env:GOLD_DB_PATH "SELECT base_at, prob_up, base_close FROM forecasts ORDER BY base_at DESC LIMIT 1"
+  .\.venv\Scripts\python.exe -c "import dashboard_data as d; print(d.latest_forecast())"
+  ```
+
+- [x] **Tin có link, timestamp và nhãn.** Bài đăng quá 24 giờ ghi `Bài cũ`.
+
+  ```powershell
+  .\.venv\Scripts\python.exe -c "import dashboard_data as d; print(d.news()[['age_label','published_at','received_at','url']].head(10).to_string())"
+  ```
+
+- [x] **Log Binance có trạng thái.**
+
+  ```powershell
+  .\.venv\Scripts\python.exe -c "import dashboard_data as d; print(d.market_checks()[['base_at','status','candle_age_seconds','request_latency_seconds','error']].to_string())"
+  ```
+
+- [x] **API tắt.** Nhấn Ctrl+C ở cửa sổ 2 rồi chạy lại một lệnh trên: kết quả là `ApiOffline` kèm địa chỉ API.
+
+### Giao diện, sau khi ghép
+
+- [ ] **Dự báo hiện đúng.** Xác suất, giá gốc và mốc gốc trên trang khớp `latest_forecast()`.
+- [ ] **Dự báo quá hạn.** Dừng `live`, chờ qua mốc đích rồi tải lại: trang không trình bày số cũ như dự báo hiện tại.
+- [ ] **Tin có link và timestamp.** Mở ba bài: link tới đúng bài gốc, có giờ đăng và giờ nhận.
+- [ ] **Bài cũ có nhãn.** Nhãn trên trang khớp `age_label`.
+- [ ] **Log Binance hiện trạng thái.** Có dòng cho kỳ vừa chạy, kèm trạng thái và tuổi nến.
+- [ ] **API tắt.** Trang báo lỗi, không văng traceback và không hiện số cũ. Bật lại API rồi tải lại thì dữ liệu trở lại.
+- [ ] **Database rỗng.** Chạy API với `--db "$env:TEMP\gold-empty.sqlite3"`: từng phần nói chưa có dữ liệu.
+- [ ] **Không tính lại.** `app.py` không gọi `predict_proba`, `load_model` hay bộ phân loại tin.
